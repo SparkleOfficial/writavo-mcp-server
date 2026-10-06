@@ -113,7 +113,7 @@ export const API_VERSION = "1.8.0";
  * the local tools' names. It changes exactly when what a client's tool list would show changes, so
  * the hosted server can tell a session that listed its tools before a deploy that they moved on.
  */
-export const TOOL_SURFACE_VERSION = "3a6d067b759150a4";
+export const TOOL_SURFACE_VERSION = "7062c6286ddee669";
 
 export const OPERATIONS: McpOperation[] = [
   {
@@ -256,7 +256,7 @@ export const OPERATIONS: McpOperation[] = [
         "name": "cursor",
         "in": "query",
         "required": false,
-        "description": "The opaque cursor from `data.next_cursor` on the previous page. Do not parse it or construct one; its encoding is not part of this contract and will change.",
+        "description": "The opaque cursor from `data.next_cursor` on the previous page. Do not parse or build one; its encoding will change.",
         "explode": false,
         "kind": "string",
         "nullable": false
@@ -265,7 +265,7 @@ export const OPERATIONS: McpOperation[] = [
         "name": "limit",
         "in": "query",
         "required": false,
-        "description": "Page size. Values above the maximum are clamped rather than rejected, so a client asking for a thousand rows gets a hundred and a `next_cursor`.",
+        "description": "Page size. Values above the maximum are clamped, not rejected: ask for a thousand and you get a hundred and a `next_cursor`.",
         "explode": false,
         "kind": "integer",
         "nullable": false
@@ -1430,7 +1430,7 @@ export const OPERATIONS: McpOperation[] = [
         "name": "cursor",
         "in": "query",
         "required": false,
-        "description": "The opaque cursor from `data.next_cursor` on the previous page. Do not parse it or construct one; its encoding is not part of this contract and will change.",
+        "description": "The opaque cursor from `data.next_cursor` on the previous page. Do not parse or build one; its encoding will change.",
         "explode": false,
         "kind": "string",
         "nullable": false
@@ -1439,7 +1439,7 @@ export const OPERATIONS: McpOperation[] = [
         "name": "limit",
         "in": "query",
         "required": false,
-        "description": "Page size. Values above the maximum are clamped rather than rejected, so a client asking for a thousand rows gets a hundred and a `next_cursor`.",
+        "description": "Page size. Values above the maximum are clamped, not rejected: ask for a thousand and you get a hundred and a `next_cursor`.",
         "explode": false,
         "kind": "integer",
         "nullable": false
@@ -1769,7 +1769,7 @@ export const OPERATIONS: McpOperation[] = [
         "name": "cursor",
         "in": "query",
         "required": false,
-        "description": "The opaque cursor from `data.next_cursor` on the previous page. Do not parse it or construct one; its encoding is not part of this contract and will change.",
+        "description": "The opaque cursor from `data.next_cursor` on the previous page. Do not parse or build one; its encoding will change.",
         "explode": false,
         "kind": "string",
         "nullable": false
@@ -1778,7 +1778,7 @@ export const OPERATIONS: McpOperation[] = [
         "name": "limit",
         "in": "query",
         "required": false,
-        "description": "Page size. Values above the maximum are clamped rather than rejected, so a client asking for a thousand rows gets a hundred and a `next_cursor`.",
+        "description": "Page size. Values above the maximum are clamped, not rejected: ask for a thousand and you get a hundred and a `next_cursor`.",
         "explode": false,
         "kind": "integer",
         "nullable": false
@@ -2106,7 +2106,7 @@ export const OPERATIONS: McpOperation[] = [
         "name": "cursor",
         "in": "query",
         "required": false,
-        "description": "The opaque cursor from `data.next_cursor` on the previous page. Do not parse it or construct one; its encoding is not part of this contract and will change.",
+        "description": "The opaque cursor from `data.next_cursor` on the previous page. Do not parse or build one; its encoding will change.",
         "explode": false,
         "kind": "string",
         "nullable": false
@@ -2115,7 +2115,7 @@ export const OPERATIONS: McpOperation[] = [
         "name": "limit",
         "in": "query",
         "required": false,
-        "description": "Page size. Values above the maximum are clamped rather than rejected, so a client asking for a thousand rows gets a hundred and a `next_cursor`.",
+        "description": "Page size. Values above the maximum are clamped, not rejected: ask for a thousand and you get a hundred and a `next_cursor`.",
         "explode": false,
         "kind": "integer",
         "nullable": false
@@ -2527,7 +2527,7 @@ export const OPERATIONS: McpOperation[] = [
         "name": "cursor",
         "in": "query",
         "required": false,
-        "description": "The opaque cursor from `data.next_cursor` on the previous page. Do not parse it or construct one; its encoding is not part of this contract and will change.",
+        "description": "The opaque cursor from `data.next_cursor` on the previous page. Do not parse or build one; its encoding will change.",
         "explode": false,
         "kind": "string",
         "nullable": false
@@ -2536,7 +2536,7 @@ export const OPERATIONS: McpOperation[] = [
         "name": "limit",
         "in": "query",
         "required": false,
-        "description": "Page size. Values above the maximum are clamped rather than rejected, so a client asking for a thousand rows gets a hundred and a `next_cursor`.",
+        "description": "Page size. Values above the maximum are clamped, not rejected: ask for a thousand and you get a hundred and a `next_cursor`.",
         "explode": false,
         "kind": "integer",
         "nullable": false
@@ -2767,7 +2767,7 @@ export const OPERATIONS: McpOperation[] = [
         "name": "cursor",
         "in": "query",
         "required": false,
-        "description": "The opaque cursor from `data.next_cursor` on the previous page. Do not parse it or construct one; its encoding is not part of this contract and will change.",
+        "description": "The opaque cursor from `data.next_cursor` on the previous page. Do not parse or build one; its encoding will change.",
         "explode": false,
         "kind": "string",
         "nullable": false
@@ -2776,7 +2776,7 @@ export const OPERATIONS: McpOperation[] = [
         "name": "limit",
         "in": "query",
         "required": false,
-        "description": "Page size. Values above the maximum are clamped rather than rejected, so a client asking for a thousand rows gets a hundred and a `next_cursor`.",
+        "description": "Page size. Values above the maximum are clamped, not rejected: ask for a thousand and you get a hundred and a `next_cursor`.",
         "explode": false,
         "kind": "integer",
         "nullable": false
@@ -2955,7 +2955,7 @@ export const OPERATIONS: McpOperation[] = [
         "name": "cursor",
         "in": "query",
         "required": false,
-        "description": "The opaque cursor from `data.next_cursor` on the previous page. Do not parse it or construct one; its encoding is not part of this contract and will change.",
+        "description": "The opaque cursor from `data.next_cursor` on the previous page. Do not parse or build one; its encoding will change.",
         "explode": false,
         "kind": "string",
         "nullable": false
@@ -2964,7 +2964,7 @@ export const OPERATIONS: McpOperation[] = [
         "name": "limit",
         "in": "query",
         "required": false,
-        "description": "Page size. Values above the maximum are clamped rather than rejected, so a client asking for a thousand rows gets a hundred and a `next_cursor`.",
+        "description": "Page size. Values above the maximum are clamped, not rejected: ask for a thousand and you get a hundred and a `next_cursor`.",
         "explode": false,
         "kind": "integer",
         "nullable": false
@@ -3150,7 +3150,7 @@ export const OPERATIONS: McpOperation[] = [
         "name": "cursor",
         "in": "query",
         "required": false,
-        "description": "The opaque cursor from `data.next_cursor` on the previous page. Do not parse it or construct one; its encoding is not part of this contract and will change.",
+        "description": "The opaque cursor from `data.next_cursor` on the previous page. Do not parse or build one; its encoding will change.",
         "explode": false,
         "kind": "string",
         "nullable": false
@@ -3159,7 +3159,7 @@ export const OPERATIONS: McpOperation[] = [
         "name": "limit",
         "in": "query",
         "required": false,
-        "description": "Page size. Values above the maximum are clamped rather than rejected, so a client asking for a thousand rows gets a hundred and a `next_cursor`.",
+        "description": "Page size. Values above the maximum are clamped, not rejected: ask for a thousand and you get a hundred and a `next_cursor`.",
         "explode": false,
         "kind": "integer",
         "nullable": false
@@ -4156,7 +4156,7 @@ export const ACTIONS: McpOperation[] = [
         "name": "cursor",
         "in": "query",
         "required": false,
-        "description": "The opaque cursor from `data.next_cursor` on the previous page. Do not parse it or construct one; its encoding is not part of this contract and will change.",
+        "description": "The opaque cursor from `data.next_cursor` on the previous page. Do not parse or build one; its encoding will change.",
         "explode": false,
         "kind": "string",
         "nullable": false
@@ -4165,7 +4165,7 @@ export const ACTIONS: McpOperation[] = [
         "name": "limit",
         "in": "query",
         "required": false,
-        "description": "Page size. Values above the maximum are clamped rather than rejected, so a client asking for a thousand rows gets a hundred and a `next_cursor`.",
+        "description": "Page size. Values above the maximum are clamped, not rejected: ask for a thousand and you get a hundred and a `next_cursor`.",
         "explode": false,
         "kind": "integer",
         "nullable": false
@@ -5145,7 +5145,7 @@ export const ACTIONS: McpOperation[] = [
         "name": "cursor",
         "in": "query",
         "required": false,
-        "description": "The opaque cursor from `data.next_cursor` on the previous page. Do not parse it or construct one; its encoding is not part of this contract and will change.",
+        "description": "The opaque cursor from `data.next_cursor` on the previous page. Do not parse or build one; its encoding will change.",
         "explode": false,
         "kind": "string",
         "nullable": false
@@ -5154,7 +5154,7 @@ export const ACTIONS: McpOperation[] = [
         "name": "limit",
         "in": "query",
         "required": false,
-        "description": "Page size. Values above the maximum are clamped rather than rejected, so a client asking for a thousand rows gets a hundred and a `next_cursor`.",
+        "description": "Page size. Values above the maximum are clamped, not rejected: ask for a thousand and you get a hundred and a `next_cursor`.",
         "explode": false,
         "kind": "integer",
         "nullable": false
@@ -5599,7 +5599,7 @@ export const ACTIONS: McpOperation[] = [
         "name": "limit",
         "in": "query",
         "required": false,
-        "description": "Page size. Values above the maximum are clamped rather than rejected, so a client asking for a thousand rows gets a hundred and a `next_cursor`.",
+        "description": "Page size. Values above the maximum are clamped, not rejected: ask for a thousand and you get a hundred and a `next_cursor`.",
         "explode": false,
         "kind": "integer",
         "nullable": false
@@ -7147,7 +7147,7 @@ export const ACTIONS: McpOperation[] = [
         "name": "cursor",
         "in": "query",
         "required": false,
-        "description": "The opaque cursor from `data.next_cursor` on the previous page. Do not parse it or construct one; its encoding is not part of this contract and will change.",
+        "description": "The opaque cursor from `data.next_cursor` on the previous page. Do not parse or build one; its encoding will change.",
         "explode": false,
         "kind": "string",
         "nullable": false
@@ -7156,7 +7156,7 @@ export const ACTIONS: McpOperation[] = [
         "name": "limit",
         "in": "query",
         "required": false,
-        "description": "Page size. Values above the maximum are clamped rather than rejected, so a client asking for a thousand rows gets a hundred and a `next_cursor`.",
+        "description": "Page size. Values above the maximum are clamped, not rejected: ask for a thousand and you get a hundred and a `next_cursor`.",
         "explode": false,
         "kind": "integer",
         "nullable": false
@@ -8388,7 +8388,7 @@ export const ACTIONS: McpOperation[] = [
         "name": "cursor",
         "in": "query",
         "required": false,
-        "description": "The opaque cursor from `data.next_cursor` on the previous page. Do not parse it or construct one; its encoding is not part of this contract and will change.",
+        "description": "The opaque cursor from `data.next_cursor` on the previous page. Do not parse or build one; its encoding will change.",
         "explode": false,
         "kind": "string",
         "nullable": false
@@ -8397,7 +8397,7 @@ export const ACTIONS: McpOperation[] = [
         "name": "limit",
         "in": "query",
         "required": false,
-        "description": "Page size. Values above the maximum are clamped rather than rejected, so a client asking for a thousand rows gets a hundred and a `next_cursor`.",
+        "description": "Page size. Values above the maximum are clamped, not rejected: ask for a thousand and you get a hundred and a `next_cursor`.",
         "explode": false,
         "kind": "integer",
         "nullable": false
@@ -8817,7 +8817,7 @@ export const ACTIONS: McpOperation[] = [
         "name": "cursor",
         "in": "query",
         "required": false,
-        "description": "The opaque cursor from `data.next_cursor` on the previous page. Do not parse it or construct one; its encoding is not part of this contract and will change.",
+        "description": "The opaque cursor from `data.next_cursor` on the previous page. Do not parse or build one; its encoding will change.",
         "explode": false,
         "kind": "string",
         "nullable": false
@@ -8826,7 +8826,7 @@ export const ACTIONS: McpOperation[] = [
         "name": "limit",
         "in": "query",
         "required": false,
-        "description": "Page size. Values above the maximum are clamped rather than rejected, so a client asking for a thousand rows gets a hundred and a `next_cursor`.",
+        "description": "Page size. Values above the maximum are clamped, not rejected: ask for a thousand and you get a hundred and a `next_cursor`.",
         "explode": false,
         "kind": "integer",
         "nullable": false
@@ -9147,7 +9147,7 @@ export const ACTIONS: McpOperation[] = [
         "name": "cursor",
         "in": "query",
         "required": false,
-        "description": "The opaque cursor from `data.next_cursor` on the previous page. Do not parse it or construct one; its encoding is not part of this contract and will change.",
+        "description": "The opaque cursor from `data.next_cursor` on the previous page. Do not parse or build one; its encoding will change.",
         "explode": false,
         "kind": "string",
         "nullable": false
@@ -9156,7 +9156,7 @@ export const ACTIONS: McpOperation[] = [
         "name": "limit",
         "in": "query",
         "required": false,
-        "description": "Page size. Values above the maximum are clamped rather than rejected, so a client asking for a thousand rows gets a hundred and a `next_cursor`.",
+        "description": "Page size. Values above the maximum are clamped, not rejected: ask for a thousand and you get a hundred and a `next_cursor`.",
         "explode": false,
         "kind": "integer",
         "nullable": false
@@ -9383,7 +9383,7 @@ export const ACTIONS: McpOperation[] = [
         "name": "cursor",
         "in": "query",
         "required": false,
-        "description": "The opaque cursor from `data.next_cursor` on the previous page. Do not parse it or construct one; its encoding is not part of this contract and will change.",
+        "description": "The opaque cursor from `data.next_cursor` on the previous page. Do not parse or build one; its encoding will change.",
         "explode": false,
         "kind": "string",
         "nullable": false
@@ -9392,7 +9392,7 @@ export const ACTIONS: McpOperation[] = [
         "name": "limit",
         "in": "query",
         "required": false,
-        "description": "Page size. Values above the maximum are clamped rather than rejected, so a client asking for a thousand rows gets a hundred and a `next_cursor`.",
+        "description": "Page size. Values above the maximum are clamped, not rejected: ask for a thousand and you get a hundred and a `next_cursor`.",
         "explode": false,
         "kind": "integer",
         "nullable": false
@@ -9743,7 +9743,7 @@ export const ACTIONS: McpOperation[] = [
         "name": "cursor",
         "in": "query",
         "required": false,
-        "description": "The opaque cursor from `data.next_cursor` on the previous page. Do not parse it or construct one; its encoding is not part of this contract and will change.",
+        "description": "The opaque cursor from `data.next_cursor` on the previous page. Do not parse or build one; its encoding will change.",
         "explode": false,
         "kind": "string",
         "nullable": false
@@ -9752,7 +9752,7 @@ export const ACTIONS: McpOperation[] = [
         "name": "limit",
         "in": "query",
         "required": false,
-        "description": "Page size. Values above the maximum are clamped rather than rejected, so a client asking for a thousand rows gets a hundred and a `next_cursor`.",
+        "description": "Page size. Values above the maximum are clamped, not rejected: ask for a thousand and you get a hundred and a `next_cursor`.",
         "explode": false,
         "kind": "integer",
         "nullable": false
@@ -9920,7 +9920,7 @@ export const ACTIONS: McpOperation[] = [
         "name": "cursor",
         "in": "query",
         "required": false,
-        "description": "The opaque cursor from `data.next_cursor` on the previous page. Do not parse it or construct one; its encoding is not part of this contract and will change.",
+        "description": "The opaque cursor from `data.next_cursor` on the previous page. Do not parse or build one; its encoding will change.",
         "explode": false,
         "kind": "string",
         "nullable": false
@@ -10983,7 +10983,7 @@ export const ACTIONS: McpOperation[] = [
         "name": "cursor",
         "in": "query",
         "required": false,
-        "description": "The opaque cursor from `data.next_cursor` on the previous page. Do not parse it or construct one; its encoding is not part of this contract and will change.",
+        "description": "The opaque cursor from `data.next_cursor` on the previous page. Do not parse or build one; its encoding will change.",
         "explode": false,
         "kind": "string",
         "nullable": false
@@ -11694,7 +11694,7 @@ export const ACTIONS: McpOperation[] = [
         "name": "cursor",
         "in": "query",
         "required": false,
-        "description": "The opaque cursor from `data.next_cursor` on the previous page. Do not parse it or construct one; its encoding is not part of this contract and will change.",
+        "description": "The opaque cursor from `data.next_cursor` on the previous page. Do not parse or build one; its encoding will change.",
         "explode": false,
         "kind": "string",
         "nullable": false
@@ -11703,7 +11703,7 @@ export const ACTIONS: McpOperation[] = [
         "name": "limit",
         "in": "query",
         "required": false,
-        "description": "Page size. Values above the maximum are clamped rather than rejected, so a client asking for a thousand rows gets a hundred and a `next_cursor`.",
+        "description": "Page size. Values above the maximum are clamped, not rejected: ask for a thousand and you get a hundred and a `next_cursor`.",
         "explode": false,
         "kind": "integer",
         "nullable": false
@@ -11881,7 +11881,7 @@ export const ACTIONS: McpOperation[] = [
         "name": "cursor",
         "in": "query",
         "required": false,
-        "description": "The opaque cursor from `data.next_cursor` on the previous page. Do not parse it or construct one; its encoding is not part of this contract and will change.",
+        "description": "The opaque cursor from `data.next_cursor` on the previous page. Do not parse or build one; its encoding will change.",
         "explode": false,
         "kind": "string",
         "nullable": false
@@ -11890,7 +11890,7 @@ export const ACTIONS: McpOperation[] = [
         "name": "limit",
         "in": "query",
         "required": false,
-        "description": "Page size. Values above the maximum are clamped rather than rejected, so a client asking for a thousand rows gets a hundred and a `next_cursor`.",
+        "description": "Page size. Values above the maximum are clamped, not rejected: ask for a thousand and you get a hundred and a `next_cursor`.",
         "explode": false,
         "kind": "integer",
         "nullable": false
@@ -12258,7 +12258,7 @@ export const ACTIONS: McpOperation[] = [
         "name": "cursor",
         "in": "query",
         "required": false,
-        "description": "The opaque cursor from `data.next_cursor` on the previous page. Do not parse it or construct one; its encoding is not part of this contract and will change.",
+        "description": "The opaque cursor from `data.next_cursor` on the previous page. Do not parse or build one; its encoding will change.",
         "explode": false,
         "kind": "string",
         "nullable": false
@@ -12267,7 +12267,7 @@ export const ACTIONS: McpOperation[] = [
         "name": "limit",
         "in": "query",
         "required": false,
-        "description": "Page size. Values above the maximum are clamped rather than rejected, so a client asking for a thousand rows gets a hundred and a `next_cursor`.",
+        "description": "Page size. Values above the maximum are clamped, not rejected: ask for a thousand and you get a hundred and a `next_cursor`.",
         "explode": false,
         "kind": "integer",
         "nullable": false
@@ -13452,7 +13452,7 @@ export const ACTIONS: McpOperation[] = [
         "name": "cursor",
         "in": "query",
         "required": false,
-        "description": "The opaque cursor from `data.next_cursor` on the previous page. Do not parse it or construct one; its encoding is not part of this contract and will change.",
+        "description": "The opaque cursor from `data.next_cursor` on the previous page. Do not parse or build one; its encoding will change.",
         "explode": false,
         "kind": "string",
         "nullable": false
@@ -13461,7 +13461,7 @@ export const ACTIONS: McpOperation[] = [
         "name": "limit",
         "in": "query",
         "required": false,
-        "description": "Page size. Values above the maximum are clamped rather than rejected, so a client asking for a thousand rows gets a hundred and a `next_cursor`.",
+        "description": "Page size. Values above the maximum are clamped, not rejected: ask for a thousand and you get a hundred and a `next_cursor`.",
         "explode": false,
         "kind": "integer",
         "nullable": false
@@ -13545,7 +13545,7 @@ export const ACTIONS: McpOperation[] = [
         "name": "cursor",
         "in": "query",
         "required": false,
-        "description": "The opaque cursor from `data.next_cursor` on the previous page. Do not parse it or construct one; its encoding is not part of this contract and will change.",
+        "description": "The opaque cursor from `data.next_cursor` on the previous page. Do not parse or build one; its encoding will change.",
         "explode": false,
         "kind": "string",
         "nullable": false
@@ -13554,7 +13554,7 @@ export const ACTIONS: McpOperation[] = [
         "name": "limit",
         "in": "query",
         "required": false,
-        "description": "Page size. Values above the maximum are clamped rather than rejected, so a client asking for a thousand rows gets a hundred and a `next_cursor`.",
+        "description": "Page size. Values above the maximum are clamped, not rejected: ask for a thousand and you get a hundred and a `next_cursor`.",
         "explode": false,
         "kind": "integer",
         "nullable": false
@@ -14931,7 +14931,7 @@ export const ACTIONS: McpOperation[] = [
         "name": "cursor",
         "in": "query",
         "required": false,
-        "description": "The opaque cursor from `data.next_cursor` on the previous page. Do not parse it or construct one; its encoding is not part of this contract and will change.",
+        "description": "The opaque cursor from `data.next_cursor` on the previous page. Do not parse or build one; its encoding will change.",
         "explode": false,
         "kind": "string",
         "nullable": false
@@ -14940,7 +14940,7 @@ export const ACTIONS: McpOperation[] = [
         "name": "limit",
         "in": "query",
         "required": false,
-        "description": "Page size. Values above the maximum are clamped rather than rejected, so a client asking for a thousand rows gets a hundred and a `next_cursor`.",
+        "description": "Page size. Values above the maximum are clamped, not rejected: ask for a thousand and you get a hundred and a `next_cursor`.",
         "explode": false,
         "kind": "integer",
         "nullable": false
@@ -15010,7 +15010,7 @@ export const ACTIONS: McpOperation[] = [
         "name": "cursor",
         "in": "query",
         "required": false,
-        "description": "The opaque cursor from `data.next_cursor` on the previous page. Do not parse it or construct one; its encoding is not part of this contract and will change.",
+        "description": "The opaque cursor from `data.next_cursor` on the previous page. Do not parse or build one; its encoding will change.",
         "explode": false,
         "kind": "string",
         "nullable": false
@@ -15019,7 +15019,7 @@ export const ACTIONS: McpOperation[] = [
         "name": "limit",
         "in": "query",
         "required": false,
-        "description": "Page size. Values above the maximum are clamped rather than rejected, so a client asking for a thousand rows gets a hundred and a `next_cursor`.",
+        "description": "Page size. Values above the maximum are clamped, not rejected: ask for a thousand and you get a hundred and a `next_cursor`.",
         "explode": false,
         "kind": "integer",
         "nullable": false
@@ -15075,7 +15075,7 @@ export const ACTIONS: McpOperation[] = [
         "name": "cursor",
         "in": "query",
         "required": false,
-        "description": "The opaque cursor from `data.next_cursor` on the previous page. Do not parse it or construct one; its encoding is not part of this contract and will change.",
+        "description": "The opaque cursor from `data.next_cursor` on the previous page. Do not parse or build one; its encoding will change.",
         "explode": false,
         "kind": "string",
         "nullable": false
@@ -15084,7 +15084,7 @@ export const ACTIONS: McpOperation[] = [
         "name": "limit",
         "in": "query",
         "required": false,
-        "description": "Page size. Values above the maximum are clamped rather than rejected, so a client asking for a thousand rows gets a hundred and a `next_cursor`.",
+        "description": "Page size. Values above the maximum are clamped, not rejected: ask for a thousand and you get a hundred and a `next_cursor`.",
         "explode": false,
         "kind": "integer",
         "nullable": false
