@@ -226,8 +226,8 @@ async function main(): Promise<void> {
     ["publish_article", "delete_article", "trigger_pipeline_run"].every((t) => operation(t).confirm),
   );
   check(
-    "every DELETE and every billable tool needs confirmation",
-    OPERATIONS.filter((o) => o.method === "DELETE" || o.spendsCredits).every((o) => o.confirm),
+    "every DELETE and every billable tool needs confirmation, unless the API itself asks (x-mcp-confirm: server, behind an approval)",
+    OPERATIONS.filter((o) => o.method === "DELETE" || o.spendsCredits).every((o) => o.confirm || (o.serverConfirms && o.approval !== null && o.method !== "DELETE")),
   );
   check(
     "trigger_pipeline_run says it costs money",
@@ -308,11 +308,27 @@ async function main(): Promise<void> {
       resources.map((r) => r.uri).join(", "),
     );
     const prompts = (await client.listPrompts()).prompts;
+    const { SEO_WORKFLOWS } = await import("../src/prompts/seo-workflows.js");
+    const { ACTIONS } = await import("../src/generated/operations.js");
     check(
-      "all three prompts are listed",
-      prompts.length === 3 && ["draft-article", "publish-checklist", "migrate-content"].every((name) => prompts.some((p) => p.name === name)),
+      `all ${3 + SEO_WORKFLOWS.length} prompts are listed: the three content workflows and the SEO workflows`,
+      prompts.length === 3 + SEO_WORKFLOWS.length &&
+        ["draft-article", "publish-checklist", "migrate-content", ...SEO_WORKFLOWS.map((w) => w.name)].every((name) => prompts.some((p) => p.name === name)),
       prompts.map((p) => p.name).join(", "),
     );
+    {
+      // A workflow may only name a tool this server registers or an action in its catalogue.
+      const known = new Set<string>([...tools.map((t) => t.name), ...ACTIONS.map((a) => a.operationId)]);
+      const missing = SEO_WORKFLOWS.flatMap((w) => w.tools.filter((t) => !known.has(t)).map((t) => `${w.name}: ${t}`));
+      check("every SEO workflow names only real tools and actions", missing.length === 0, missing.join(", "));
+      const seo = await client.getPrompt({ name: "keyword-research", arguments: { topic: "trail shoes" } });
+      const text = JSON.stringify(seo.messages);
+      check(
+        "an SEO workflow fills its argument, states the ground rules and carries no dashes",
+        text.includes("trail shoes") && text.includes("get_seo_budget") && text.includes("estimate_only") && !/[\u2013\u2014]/.test(text),
+        text.slice(0, 300),
+      );
+    }
     const migrate = JSON.stringify((await client.getPrompt({ name: "migrate-content", arguments: {} })).messages);
     check(
       "the migrate-content prompt is the hosted workflow: reconnect, stored imports, background apply",
@@ -2743,11 +2759,12 @@ async function main(): Promise<void> {
     const { parse, stringify } = await import("yaml");
     const spec = parse(readFileSync(join(PACKAGE_ROOT, "openapi.yaml"), "utf8")) as { paths: Record<string, Record<string, Record<string, unknown>>> };
     // Start from no gates at all, so the count below is exactly what this test adds.
-    // (Its companions go too: an x-writavo-approval-always with no gate is refused by the generator.)
+    // (Its companions go too: an x-writavo-approval-always with no gate is refused by the generator,
+    // and so is x-mcp-confirm: server, which only means anything when the server is the one asking.)
     for (const item of Object.values(spec.paths)) {
       for (const op of Object.values(item)) {
         if (!op || typeof op !== "object") continue;
-        for (const key of Object.keys(op)) if (key.startsWith("x-writavo-approval")) delete op[key];
+        for (const key of Object.keys(op)) if (key.startsWith("x-writavo-approval") || key === "x-mcp-confirm") delete op[key];
       }
     }
     spec.paths["/articles/{id}"]!.delete!["x-writavo-approval"] = "article.delete";
@@ -2862,7 +2879,7 @@ async function main(): Promise<void> {
   check(
     "every gated action has a consequence and an approval mode; every paid action asks first",
     REAL_ACTIONS.filter((a) => a.approval).every((a) => a.consequence && a.approvalMode) &&
-      REAL_ACTIONS.filter((a) => a.spendsCredits || a.spendsMoney).every((a) => a.confirm),
+      REAL_ACTIONS.filter((a) => a.spendsCredits || a.spendsMoney).every((a) => a.confirm || (a.serverConfirms && a.approval !== null)),
   );
   check(
     "the NEVER list names a next step for each item",
@@ -3017,7 +3034,8 @@ async function main(): Promise<void> {
     check(
       "x-writavo-approval-when is carried, and said in the description",
       (row("updatePipelineConfig") as unknown as { approvalWhen?: string })?.approvalWhen === "Asked only when the change makes the pipeline do more." &&
-        /approval_id\. Asked only when the change makes the pipeline do more\./.test(row("updatePipelineConfig")?.description ?? ""),
+        // a conditional approval reads as one: "may have to approve", then when, then how to retry
+        /a person may have to approve it first\. Asked only when the change makes the pipeline do more\. Then the first call returns a link/.test(row("updatePipelineConfig")?.description ?? ""),
       row("updatePipelineConfig")?.description.slice(-300),
     );
     const staysSwitchable = generate(withFixture((spec) => {

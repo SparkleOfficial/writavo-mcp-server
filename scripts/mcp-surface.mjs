@@ -45,7 +45,7 @@ export const TOOL_TAGS = [
  * specification; this list is the default for the tags MCP-3 introduced (contract §10.1).
  */
 export const ACTION_TAGS = [
-  "Site settings", "Organisation", "Formats and prompts", "Delivery", "SEO", "Outreach", "Team", "Billing", "Insights",
+  "Site settings", "Organisation", "Formats and prompts", "Delivery", "SEO", "Team", "Billing", "Insights",
 ];
 
 /**
@@ -132,12 +132,6 @@ export const NEVER_ACTIONS = [
     keywords: "owner ownership transfer make promote",
     why: "Ownership is the last word on an organisation and changes hands only in person.",
     next_step: "The owner does it at https://app.writavo.com/team.",
-  },
-  {
-    what: "Accept the outreach policy, pass identity checks, or connect an outreach mailbox",
-    keywords: "outreach policy aup kyc identity check mailbox connect accept smtp imap",
-    why: "Sending outreach is a legal commitment, and a mailbox password never passes through an AI assistant.",
-    next_step: "An owner or a person with integrations access does it at https://app.writavo.com/outreach.",
   },
   {
     what: "Enter a CMS or Bing Webmaster Tools credential",
@@ -341,10 +335,21 @@ function describe(op, { method, confirm, scope, publishable, tag }) {
     lines.push(`COSTS MONEY: ${consequence ?? "this costs the organisation money."}`);
     consequenceSaid = consequence !== null;
   }
-  if (op["x-makes-public"] === true) {
+  if (op["x-mcp-confirm"] === "server") {
     lines.push(
-      "PUBLIC: this makes the article publicly visible on the customer's own live site, where search engines and readers will see it.",
+      "Call it directly when the person's request needs it: the API asks a person to approve it only when it must, and then returns an approval link instead of acting. Pass estimate_only: true to see the price first, free.",
     );
+  }
+  if (op["x-makes-public"] === true) {
+    // An operation with no approval of its own that publishes something other than content (an
+    // SEO report's share link) says what it makes public, in its own sentence.
+    const ownWords = Boolean(consequence) && !CONTENT_TAGS.includes(tag) && !op["x-writavo-approval"];
+    lines.push(
+      ownWords
+        ? `PUBLIC: ${consequence}`
+        : "PUBLIC: this makes the article publicly visible on the customer's own live site, where search engines and readers will see it.",
+    );
+    if (ownWords) consequenceSaid = true;
   }
   if (method === "DELETE") {
     lines.push(
@@ -419,7 +424,6 @@ export const SCOPE_SCREEN = {
   "integrations:write": 'Publishing and domains, Read and write (only if you may manage integrations)',
   "seo:read": 'SEO, Read',
   "seo:write": 'SEO, Read and write (scans spend credits)',
-  "outreach:read": 'Outreach contacts, Read (off unless you choose it)',
   "team:read": 'Team and organisation, Read',
   "team:write": 'Team and organisation, Read and write',
   "roles:write": 'Team and organisation, Read and write (only if you may edit roles)',
@@ -613,8 +617,21 @@ export function buildMcpSurface(spec) {
 
       // Confirmation is DERIVED, so a future endpoint that spends money or deletes content
       // inherits the gate instead of waiting for somebody to remember it (API-6 §2).
-      const confirmReason =
-        op["x-spends-credits"] === true || op["x-spends-money"] === true
+      //
+      // `x-mcp-confirm: server` (the SEO suite, 0184): the API itself decides when a person is
+      // asked (an agent's lookup runs within its allowance and is parked above it; a job or a
+      // growing schedule always is), so a tool asking first on top of that would stop an agent from
+      // ever researching on its own. Deleting and making something public still ask first.
+      const mcpConfirm = op["x-mcp-confirm"];
+      if (mcpConfirm !== undefined && mcpConfirm !== "server") {
+        bail(`${upper} ${path}: x-mcp-confirm must be "server", got ${JSON.stringify(mcpConfirm)}`);
+      }
+      if (mcpConfirm === "server" && !op["x-writavo-approval"]) {
+        bail(`${upper} ${path}: x-mcp-confirm: server needs x-writavo-approval (the server must be the one asking)`);
+      }
+      const confirmReason = mcpConfirm === "server"
+        ? (upper === "DELETE" ? "destructive" : op["x-makes-public"] === true ? "public" : null)
+        : op["x-spends-credits"] === true || op["x-spends-money"] === true
           ? "spend"
           : upper === "DELETE"
             ? "destructive"
@@ -671,6 +688,9 @@ export function buildMcpSurface(spec) {
         readOnly: upper === "GET",
         confirm: confirmReason !== null,
         confirmReason,
+        // x-mcp-confirm: server. The API decides when a person is asked (an approval link comes
+        // back), so the tool does not ask first even though the operation can spend.
+        serverConfirms: mcpConfirm === "server",
         idempotency,
         ifMatch,
         params: [...params, ...body],
