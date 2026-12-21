@@ -1,5 +1,6 @@
 import type { ToolContext } from "../core/context.js";
 import { apiRequest, putPresigned, timeoutFor } from "./client.js";
+import { SafeFetchError, safeGet } from "../files/safe-fetch.js";
 
 /**
  * The three step upload, shared by upload_media and the importer so there is one implementation
@@ -78,71 +79,38 @@ export interface UploadReservation {
  * the whole body is read. The type comes from the filename, then from the response header, and
  * the API reads the real type from the bytes either way; a caller with no type refuses.
  */
-export async function fetchImage(sourceUrl: string, maxBytes = MAX_IMAGE_BYTES, timeoutMs = 30_000): Promise<FetchedImage> {
-  let parsed: URL;
+export async function fetchImage(
+  sourceUrl: string,
+  maxBytes = MAX_IMAGE_BYTES,
+  timeoutMs = 30_000,
+  /** Restrict every hop to these hosts (a file attached in ChatGPT: src/files/openai-hosts.ts). */
+  allowHost?: (host: string) => boolean,
+): Promise<FetchedImage> {
+  let fetched: Awaited<ReturnType<typeof safeGet>>;
   try {
-    parsed = new URL(sourceUrl);
+    // The shared rules (src/files/safe-fetch.ts): https only, no private address, every redirect
+    // hop checked, the body cut off past maxBytes.
+    fetched = await safeGet(sourceUrl, { maxBytes, timeoutMs, ...(allowHost ? { allowHost } : {}) });
+  } catch (err) {
+    if (err instanceof SafeFetchError) throw new MediaError(err.message);
+    throw err;
+  }
+  const { bytes, url: parsed } = fetched;
+  if (bytes.byteLength === 0) throw new MediaError("it is empty");
+
+  let fileName = "image";
+  try {
+    fileName = lastSegment(decodeURIComponent(parsed.pathname)) || "image";
   } catch {
-    throw new MediaError("the URL is not valid");
+    fileName = lastSegment(parsed.pathname) || "image";
   }
-  if (parsed.protocol !== "https:") throw new MediaError("the URL is not https");
+  fileName = safeFileName(fileName);
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    let response: Response;
-    try {
-      response = await fetch(parsed, { signal: controller.signal, redirect: "follow" });
-    } catch (err) {
-      const reason = err instanceof Error ? err.message : String(err);
-      throw new MediaError(/abort/i.test(reason) ? "fetching it timed out" : `it could not be fetched (${reason})`);
-    }
-    if (!response.ok) throw new MediaError(`fetching it returned status ${response.status}`);
+  const headerType = fetched.contentType;
+  const contentType = contentTypeFor(fileName) ?? (ACCEPTED_TYPES.includes(headerType) ? headerType : undefined);
+  if (contentType && !contentTypeFor(fileName)) fileName = `${fileName}.${EXTENSION_BY_TYPE[contentType]}`;
 
-    const declared = Number(response.headers.get("content-length") ?? "");
-    if (Number.isFinite(declared) && declared > maxBytes) {
-      throw new MediaError(`it is ${declared} bytes and the limit is ${maxBytes}`);
-    }
-
-    const chunks: Uint8Array[] = [];
-    let total = 0;
-    if (response.body) {
-      const reader = response.body.getReader();
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        total += value.byteLength;
-        if (total > maxBytes) {
-          await reader.cancel();
-          throw new MediaError(`it is larger than the ${maxBytes} byte limit`);
-        }
-        chunks.push(value);
-      }
-    }
-    const bytes = new Uint8Array(total);
-    let offset = 0;
-    for (const chunk of chunks) {
-      bytes.set(chunk, offset);
-      offset += chunk.byteLength;
-    }
-    if (bytes.byteLength === 0) throw new MediaError("it is empty");
-
-    let fileName = "image";
-    try {
-      fileName = lastSegment(decodeURIComponent(parsed.pathname)) || "image";
-    } catch {
-      fileName = lastSegment(parsed.pathname) || "image";
-    }
-    fileName = safeFileName(fileName);
-
-    const headerType = (response.headers.get("content-type") ?? "").split(";")[0]!.trim().toLowerCase();
-    const contentType = contentTypeFor(fileName) ?? (ACCEPTED_TYPES.includes(headerType) ? headerType : undefined);
-    if (contentType && !contentTypeFor(fileName)) fileName = `${fileName}.${EXTENSION_BY_TYPE[contentType]}`;
-
-    return { bytes, fileName, contentType };
-  } finally {
-    clearTimeout(timer);
-  }
+  return { bytes, fileName, contentType };
 }
 
 export interface UploadInput {

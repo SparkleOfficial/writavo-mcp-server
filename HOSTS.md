@@ -9,7 +9,7 @@ User-Agent only; an app it cannot tell gets exactly the surface of every other a
 | Tools a model is offered | 54 | 53 | 53 | 70 |
 | Screen-only tools (MCP Apps visibility app; listed to the in-chat screen, never the model) | 3 | 3 | 3 | 3 |
 | Actions search can return | 193 | 188 | 184 | 20 (as tools) |
-| Instructions (characters) | 5992 | 5969 | 5975 | 6011 |
+| Instructions (characters) | 5992 | 5969 | 6215 | 6251 |
 
 ## Tools
 

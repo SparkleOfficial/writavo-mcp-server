@@ -1,5 +1,6 @@
 import type { ImportSource } from "./engine.js";
 import { normaliseProgress, type ImportProgress, type ProgressStore } from "./progress.js";
+import { SafeFetchError, safeGet } from "../files/safe-fetch.js";
 
 /**
  * Import jobs: an import document kept on the server, with its progress beside it, under an
@@ -79,7 +80,8 @@ export interface ImportJobStore {
    * Worker only relays: the part, the URL, the run, and the reply come back as text.
    */
   addPart?(importId: string, part: unknown): Promise<PartOutcome>;
-  addFromUrl?(importId: string, url: string): Promise<PartOutcome>;
+  /** hosts "openai": a file attached in ChatGPT, fetched from OpenAI's file hosts only (src/files/openai-hosts.ts). */
+  addFromUrl?(importId: string, url: string, hosts?: "openai"): Promise<PartOutcome>;
   /** A live WordPress site read over its REST API on the server (read only), then converted. */
   addFromWordPress?(importId: string, site: { url: string; username?: string; applicationPassword?: string }): Promise<PartOutcome>;
   runStored?(importId: string, run: StoredRun): Promise<StoredRunResult>;
@@ -275,58 +277,25 @@ export function mergeImportDocuments(stored: unknown, part: unknown): Json | str
  * no credential of ours is ever sent, and the hosted Worker's fetch cannot reach Writavo's own
  * zone (global_fetch_strictly_public). Text, or why not.
  */
-export async function fetchImportDocument(url: string, timeoutMs = 30_000): Promise<{ text: string } | { error: string }> {
-  let parsed: URL;
+export async function fetchImportDocument(
+  url: string,
+  timeoutMs = 30_000,
+  /** Restrict every hop to these hosts (a file attached in ChatGPT: src/files/openai-hosts.ts). */
+  allowHost?: (host: string) => boolean,
+): Promise<{ text: string } | { error: string }> {
   try {
-    parsed = new URL(url);
-  } catch {
-    return { error: "url is not a valid URL" };
-  }
-  if (parsed.protocol !== "https:") return { error: "url must be https" };
-  if (parsed.username || parsed.password) return { error: "url must not carry a user name or password; use a signed URL instead" };
-
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    let response: Response;
-    try {
-      response = await fetch(parsed, {
-        signal: controller.signal,
-        redirect: "follow",
-        headers: { Accept: "application/json, text/plain;q=0.9, */*;q=0.1" },
-      });
-    } catch (err) {
-      const reason = err instanceof Error ? err.message : String(err);
-      return { error: /abort/i.test(reason) ? `fetching it took longer than ${timeoutMs / 1000} seconds` : `it could not be fetched (${reason})` };
-    }
-    if (response.url && !response.url.startsWith("https://")) return { error: "it redirected to a URL that is not https" };
-    if (!response.ok) return { error: `fetching it returned HTTP ${response.status}` };
-    const declared = Number(response.headers.get("content-length") ?? "");
-    if (Number.isFinite(declared) && declared > MAX_JOB_BYTES) {
-      return { error: `it is ${declared} bytes, over the ${MAX_JOB_BYTES / 1024 / 1024} MB limit for one import` };
-    }
-    if (!response.body) return { text: "" };
-    const reader = response.body.getReader();
-    const chunks: Uint8Array[] = [];
-    let total = 0;
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      total += value.byteLength;
-      if (total > MAX_JOB_BYTES) {
-        await reader.cancel().catch(() => undefined);
-        return { error: `it is over the ${MAX_JOB_BYTES / 1024 / 1024} MB limit for one import` };
-      }
-      chunks.push(value);
-    }
-    const bytes = new Uint8Array(total);
-    let offset = 0;
-    for (const chunk of chunks) {
-      bytes.set(chunk, offset);
-      offset += chunk.byteLength;
-    }
-    return { text: new TextDecoder().decode(bytes) };
-  } finally {
-    clearTimeout(timer);
+    // The shared rules (src/files/safe-fetch.ts): https only, no credentials in the link, no
+    // private address, every redirect hop checked, the body cut off past the import limit.
+    const fetched = await safeGet(url, {
+      maxBytes: MAX_JOB_BYTES,
+      timeoutMs,
+      headers: { Accept: "application/json, text/plain;q=0.9, */*;q=0.1" },
+      ...(allowHost ? { allowHost } : {}),
+    });
+    return { text: new TextDecoder().decode(fetched.bytes) };
+  } catch (err) {
+    if (!(err instanceof SafeFetchError)) throw err;
+    if (err.kind === "too_large") return { error: `it is over the ${MAX_JOB_BYTES / 1024 / 1024} MB limit for one import` };
+    return { error: err.message.replace(/^the link/, "url") };
   }
 }

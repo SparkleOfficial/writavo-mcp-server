@@ -75,6 +75,13 @@ import {
 } from "../apps/screens.js";
 import { CARD_TOOLS, CARD_TOOL_NAMES, handleCardTool } from "../apps/card-tools.js";
 import { screensOf } from "./hosts.js";
+import { filesFor } from "./host-surface.js";
+import { FILE_ARGUMENT, OPENAI_FILE_PARAMS, openAiFileSchema } from "../files/openai-file.js";
+import { FILES_EXTENSION, claudeFileProperty, claudeFileZod, type FileStageStore } from "../files/claude-files.js";
+import { fileCallOf, withClaudeFileTransfers, withListedFileProperties } from "../files/file-call.js";
+import { MAX_IMAGE_BYTES } from "../api/media.js";
+import { MAX_JOB_BYTES } from "../import/jobs.js";
+import { MAX_WXR_BYTES } from "../import/wordpress/index.js";
 
 /**
  * THE ONE SET OF TOOLS (MCP-2 item 5), mounted by the hosted Worker at mcp.writavo.com, the only
@@ -133,6 +140,13 @@ export interface CoreOptions {
    * not an exact origin is dropped). Unset: no images in the screens, which still work.
    */
   screens?: { mediaOrigins?: readonly string[] };
+  /**
+   * Files attached in the chat (src/files/, AI-apps plan Phase 4). stages: where an image Claude
+   * sends waits between its two calls (the Worker's FileStage Durable Object); without it Claude is
+   * not offered `file` on upload_media. protocolVersion: the revision the request named in its
+   * MCP-Protocol-Version header (a 2026-07-28 call may name it there instead of in _meta).
+   */
+  files?: { stages?: FileStageStore; protocolVersion?: string | null };
 }
 
 /**
@@ -251,7 +265,8 @@ export function hostOfOptions(opts: Pick<CoreOptions, "client">): AppHost | null
   return appHostOf(opts.client);
 }
 
-type Handler = (args: unknown) => Promise<ToolResult>;
+/** extra: the SDK's per-request object, passed through so a file tool can read its FileCall. */
+type Handler = (args: unknown, extra?: unknown) => Promise<ToolResult>;
 interface ToolConfig {
   title: string;
   description: string;
@@ -312,7 +327,14 @@ export function createWritavoMcpServer(opts: CoreOptions): McpServer {
 
   // name, title, version, websiteUrl and icons (src/core/identity.ts): what a directory or a
   // client's connector list shows for this server.
-  const server = new McpServer(serverInfo(), { instructions: instructionsFor(INSTRUCTIONS, shaped, flags) });
+  // Files attached in the chat (src/files/): ChatGPT always, Claude behind its switch.
+  const files = filesFor(shaped, flags);
+  const claudeFiles = files && shaped === "claude";
+  const server = new McpServer(serverInfo(), {
+    instructions: instructionsFor(INSTRUCTIONS, shaped, flags),
+    // Claude's page: list io.modelcontextprotocol/files under capabilities.extensions, { upload: {} }.
+    ...(claudeFiles ? { capabilities: { extensions: { [FILES_EXTENSION]: { upload: {} } } } } : {}),
+  });
 
   /**
    * Every tool goes through here. For an app we do not shape this is registerTool exactly as
@@ -327,13 +349,13 @@ export function createWritavoMcpServer(opts: CoreOptions): McpServer {
     const refusal = toolRefusal(shaped, name, flags);
     const shapedConfig: ToolConfig = {
       ...config,
-      description: descriptionFor(shaped, name, config.description),
-      inputSchema: withArgumentEdits(config.inputSchema, argumentEditsFor(shaped, name)),
+      description: descriptionFor(shaped, name, config.description, flags),
+      inputSchema: withArgumentEdits(config.inputSchema, argumentEditsFor(shaped, name, flags)),
       annotations: annotationsFor(shaped, name, config.annotations),
     };
     const run: Handler = refusal
       ? async () => toolError(refusal)
-      : async (args) => shapeResult(shaped, await handler(args), flags);
+      : async (args, extra) => shapeResult(shaped, await handler(args, extra), flags);
     server.registerTool(name, shapedConfig as never, run as never);
   };
 
@@ -365,11 +387,25 @@ export function createWritavoMcpServer(opts: CoreOptions): McpServer {
   }
   const withSite = (shape: Record<string, z.ZodTypeAny>): Record<string, z.ZodTypeAny> => ({ ...shape, site: SITE_ARG });
   const onSite =
-    (run: (at: Scoped) => Promise<ToolResult>) =>
-    async (args: unknown): Promise<ToolResult> => {
+    (run: (at: Scoped, extra?: unknown) => Promise<ToolResult>) =>
+    async (args: unknown, extra?: unknown): Promise<ToolResult> => {
       const at = await scoped(args);
-      return "ctx" in at ? run(at as Scoped) : (at as ToolResult);
+      return "ctx" in at ? run(at as Scoped, extra) : (at as ToolResult);
     };
+
+  // --- Files attached in the chat (src/files/, AI-apps plan Phase 4) -------
+  // `file` on upload_media and import_content: ChatGPT's four-field file object (listed in
+  // _meta["openai/fileParams"]), or Claude's x-mcp-file object (the switch, and somewhere to put
+  // the bytes). Every other app: neither, exactly as before.
+  const fileTools = new Map<string, Record<string, unknown>>();
+  const fileArgument = (tool: "upload_media" | "import_content", canTake: boolean, chatgpt: string, claude: string, kind: "image" | "import", maxSize: number): Record<string, z.ZodTypeAny> => {
+    if (!files || !canTake) return {};
+    if (shaped === "chatgpt") return { [FILE_ARGUMENT]: openAiFileSchema(chatgpt) };
+    fileTools.set(tool, claudeFileProperty(kind, maxSize, claude));
+    return { [FILE_ARGUMENT]: claudeFileZod(claude) };
+  };
+  const fileMeta = (tool: string): Record<string, unknown> =>
+    shaped === "chatgpt" && files && (tool !== "import_content" || opts.importJobs) ? { [OPENAI_FILE_PARAMS]: [FILE_ARGUMENT] } : {};
 
   // --- Tools -------------------------------------------------------------
   // One registration per row of the generated table. There is no per tool file and no per tool
@@ -402,16 +438,25 @@ export function createWritavoMcpServer(opts: CoreOptions): McpServer {
   }
 
   const uploadScreen = screenToolMeta(UPLOAD_MEDIA.name);
+  const uploadMeta = { ...(uploadScreen ?? {}), ...fileMeta(UPLOAD_MEDIA.name) };
+  const uploadFile = fileArgument(
+    "upload_media",
+    shaped === "chatgpt" || Boolean(opts.files?.stages),
+    `An image the person attached in this chat, up to ${MAX_IMAGE_BYTES / 1024 / 1024} MB. ChatGPT fills this in, and Writavo fetches the file from ChatGPT itself. Give exactly one of url, base64 or file.`,
+    `The image the person attached to this chat, up to ${MAX_IMAGE_BYTES / 1024 / 1024} MB. Claude sends the file to Writavo itself. Give exactly one of url, base64 or file.`,
+    "image",
+    MAX_IMAGE_BYTES,
+  );
   register(
     UPLOAD_MEDIA.name,
     {
       title: "Upload an image",
       description: UPLOAD_MEDIA.description,
-      inputSchema: withSite(UPLOAD_MEDIA.inputSchema),
-      ...(uploadScreen ? { _meta: uploadScreen } : {}),
+      inputSchema: withSite({ ...UPLOAD_MEDIA.inputSchema, ...uploadFile }),
+      ...(Object.keys(uploadMeta).length ? { _meta: uploadMeta } : {}),
       annotations: { title: "Upload an image", readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     },
-    onSite(async (at) => screened(UPLOAD_MEDIA.name, await handleUploadMedia(at.ctx, at.args))),
+    onSite(async (at, extra) => screened(UPLOAD_MEDIA.name, await handleUploadMedia(at.ctx, at.args, fileCallOf(extra)))),
   );
 
   register(
@@ -444,18 +489,30 @@ export function createWritavoMcpServer(opts: CoreOptions): McpServer {
 
   const importTool = importContentTool(opts.importJobs ?? null);
   const importScreen = screenToolMeta(importTool.name);
+  const importMeta = { ...(importScreen ?? {}), ...fileMeta(importTool.name) };
+  const importFile = fileArgument(
+    "import_content",
+    Boolean(opts.importJobs),
+    `A file the person attached in this chat: a Writavo import document (.json) or a WordPress export (.xml), up to ${MAX_JOB_BYTES / 1024 / 1024} MB. ChatGPT fills this in, and Writavo fetches the file from ChatGPT itself. With import_id, it is added to that import.`,
+    `The file the person attached to this chat: a Writavo import document (.json, up to ${MAX_JOB_BYTES / 1024 / 1024} MB) or a WordPress export (.xml, up to ${MAX_WXR_BYTES / 1024 / 1024} MB). Claude sends it to Writavo itself; the call then goes on as it would with that import's import_id. With import_id, it is added to that import.`,
+    "import",
+    MAX_WXR_BYTES,
+  );
   register(
     importTool.name,
     {
       title: "Import a blog",
       description: importTool.description,
-      inputSchema: withSite(importTool.inputSchema),
-      ...(importScreen ? { _meta: importScreen } : {}),
+      inputSchema: withSite({ ...importTool.inputSchema, ...importFile }),
+      ...(Object.keys(importMeta).length ? { _meta: importMeta } : {}),
       // Idempotent by external_id; it never deletes or unpublishes, so not destructive.
       annotations: { title: "Import a blog", readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },
-    onSite(async (at) =>
-      screened(importTool.name, await handleImportContent(at.ctx, at.args, at.importJobs, opts.importBudget, { commandless: shaped !== null })),
+    onSite(async (at, extra) =>
+      screened(
+        importTool.name,
+        await handleImportContent(at.ctx, at.args, at.importJobs, opts.importBudget, { commandless: shaped !== null, fileCall: fileCallOf(extra) }),
+      ),
     ),
   );
 
@@ -696,6 +753,18 @@ export function createWritavoMcpServer(opts: CoreOptions): McpServer {
   const hidden = new Set<string>(shaped ? hiddenTools(shaped, flags) : []);
   if (cardMeta && screensOf(opts.client?.capabilities) === "no") for (const name of CARD_TOOL_NAMES) hidden.add(name);
   if (hidden.size > 0) hideFromList(server, hidden);
+
+  // Claude's file transfers (src/files/file-call.ts): the exact x-mcp-file property in tools/list,
+  // and the two-call flow on tools/call. Only for Claude with the switch on; nobody else's handlers change.
+  if (claudeFiles && fileTools.size > 0) {
+    withListedFileProperties(server, fileTools);
+    withClaudeFileTransfers(server, {
+      tools: new Set(fileTools.keys()),
+      apiKey: opts.apiKey,
+      protocolVersion: opts.files?.protocolVersion ?? null,
+      ...(opts.files?.stages ? { stages: opts.files.stages } : {}),
+    });
+  }
 
   return server;
 }

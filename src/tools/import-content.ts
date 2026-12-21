@@ -18,6 +18,10 @@ import {
   type ImportJobStore,
 } from "../import/jobs.js";
 import type { ToolArgs } from "./call.js";
+import { openAiFileOf, openAiFileRefusal } from "../files/openai-file.js";
+import { isOpenAIFileHost } from "../files/openai-hosts.js";
+import { accepts, fileInputOf, notArrivedText, type FileInput } from "../files/claude-files.js";
+import type { FileCall } from "../files/file-call.js";
 
 /**
  * Bring an existing blog into Writavo from a document in the Writavo Import Format. The model's
@@ -249,20 +253,26 @@ const NO_SUCH_IMPORT = (id: string) =>
  * The hosted path: turn the call's document argument (if any) into a stored import, merged into
  * the named one when there is an import_id, and hand the engine that import.
  */
-async function jobSourceFor(jobs: ImportJobStore, args: { data?: unknown; url?: string; import_id?: string }, hasData: boolean): Promise<ImportSource | ToolResult> {
+async function jobSourceFor(
+  jobs: ImportJobStore,
+  args: { data?: unknown; url?: string; import_id?: string },
+  hasData: boolean,
+  /** A file attached in ChatGPT: fetched from OpenAI's file hosts only (src/files/openai-hosts.ts). */
+  attachedUrl: string | null = null,
+): Promise<ImportSource | ToolResult> {
   const opened = Date.now();
   let part: unknown = undefined;
   if (hasData) {
     const parsed = parseInline(args.data);
     if ("content" in parsed) return parsed;
     part = parsed.document;
-  } else if (typeof args.url === "string" && args.url) {
-    const fetched = await fetchImportDocument(args.url);
-    if ("error" in fetched) return toolError(`Could not read the document at url: ${fetched.error}. Nothing was checked or written.`);
+  } else if (attachedUrl || (typeof args.url === "string" && args.url)) {
+    const fetched = attachedUrl ? await fetchImportDocument(attachedUrl, 30_000, isOpenAIFileHost) : await fetchImportDocument(args.url!);
+    if ("error" in fetched) return toolError(`Could not read ${attachedUrl ? "the attached file" : "the document at url"}: ${fetched.error}. Nothing was checked or written.`);
     try {
       part = JSON.parse(fetched.text);
     } catch (err) {
-      return toolError(`The document at url is not valid JSON: ${err instanceof Error ? err.message : String(err)}. Nothing was checked or written.`);
+      return toolError(`The document ${attachedUrl ? "attached" : "at url"} is not valid JSON: ${err instanceof Error ? err.message : String(err)}. Nothing was checked or written.`);
     }
   }
 
@@ -484,8 +494,11 @@ export async function handleImportContent(
   rawArgs: ToolArgs,
   jobs: ImportJobStore | null = null,
   budget?: ImportBudget,
-  /** commandless: the upload reply gives an address and a header, not a command (the reviewed apps). */
-  options: { commandless?: boolean } = {},
+  /**
+   * commandless: the upload reply gives an address and a header, not a command (the reviewed apps).
+   * fileCall: Claude's file transfer for this call (src/files/file-call.ts), when there is one.
+   */
+  options: { commandless?: boolean; fileCall?: FileCall | null } = {},
 ): Promise<ToolResult> {
   const args = (rawArgs ?? {}) as {
     data?: unknown;
@@ -505,23 +518,69 @@ export async function handleImportContent(
     wordpress_url?: string;
     wordpress_username?: string;
     wordpress_application_password?: string;
+    /** A file attached in the chat (src/files/): ChatGPT's file object or Claude's FileInput. */
+    file?: unknown;
   };
 
   const startedAt = Date.now();
+  // A file attached in the chat (AI-apps plan, Phase 4). ChatGPT: a link on OpenAI's file hosts,
+  // handled like url but fetched from those hosts only. Claude, first call: the upload is asked for
+  // below. Claude, second call: the file went to an import's upload link, so the call goes on as
+  // that import_id.
+  const fileGiven = jobs !== null && args.file !== undefined && args.file !== null;
+  const openAiFile = fileGiven ? openAiFileOf(args.file) : null;
+  let claudeFirst: FileInput | null = null;
+  let arrived: { name: string | null } | null = null;
+  if (fileGiven && !openAiFile) {
+    const input = fileInputOf(args.file);
+    if (!input || !options.fileCall) return toolError("file is not a file attached in this chat. Send the document by url, data or upload: true instead.");
+    const staged = options.fileCall.staged;
+    if (staged) {
+      if (staged.kind !== "import") return toolError(notArrivedText(input.name));
+      args.import_id = staged.import_id;
+      arrived = { name: input.name };
+    } else {
+      claudeFirst = input;
+    }
+  }
   const hasData = args.data !== undefined && args.data !== null && args.data !== "";
-  const hasUrl = jobs !== null && typeof args.url === "string" && args.url.length > 0;
+  const hasUrlArg = jobs !== null && typeof args.url === "string" && args.url.length > 0;
+  const hasUrl = hasUrlArg || openAiFile !== null;
   const wantsUpload = jobs !== null && args.upload === true;
   const hasWp = jobs !== null && typeof args.wordpress_url === "string" && args.wordpress_url.length > 0;
   const hasId = jobs !== null && typeof args.import_id === "string" && args.import_id.length > 0;
-  const given = [hasData, hasUrl, wantsUpload, hasWp].filter(Boolean).length;
+  const given = [hasData, hasUrlArg, wantsUpload, hasWp, fileGiven && arrived === null].filter(Boolean).length;
   if (given === 0 && !hasId) return text(importFormatSection(args.section as ImportFormatSection | undefined));
-  if (given > 1) return toolError("import_content takes one of data, url, upload or wordpress_url per call, not several.");
+  if (given > 1) return toolError(`import_content takes one of data, url, upload${fileGiven ? ", wordpress_url or file" : " or wordpress_url"} per call, not several.`);
   if (hasWp && Boolean(args.wordpress_username) !== Boolean(args.wordpress_application_password)) {
     return toolError("Give wordpress_username and wordpress_application_password together, or neither (published posts only).");
   }
 
   if (!hasKey(ctx)) return toolError(ctx.notSignedIn());
   if (keyKindOf(ctx) === "publishable") return publishableKeyRefusal(NAME, "articles:write");
+
+  // An attachment from anywhere but OpenAI's file hosts is refused here, before any request.
+  if (openAiFile) {
+    const refusal = openAiFileRefusal(NAME, openAiFile);
+    if (refusal) return toolError(refusal);
+  }
+  // Claude's first call: check the file, name the import, and ask for the upload.
+  if (claudeFirst) {
+    try {
+      return await claudeImportUpload(jobs!, args.import_id, claudeFirst, options.fileCall!);
+    } catch (err) {
+      return toolError(`import_content could not reach its import storage: ${err instanceof Error ? err.message : String(err)}. Nothing was written. Try again in a moment.`);
+    }
+  }
+  // Claude's second call: the file must have reached the import.
+  if (arrived) {
+    try {
+      const info = await jobs!.info(args.import_id!);
+      if (!info || (info.status !== "ready" && info.conversion === undefined)) return toolError(notArrivedText(arrived.name));
+    } catch (err) {
+      return toolError(`import_content could not reach its import storage: ${err instanceof Error ? err.message : String(err)}. Try again in a moment.`);
+    }
+  }
 
   // Status and cancel read or stop a background run; they send no document and touch no article.
   const runner = jobs && jobs.startBackground && jobs.status && jobs.cancel ? jobs : null;
@@ -569,7 +628,9 @@ export async function handleImportContent(
                 url: args.wordpress_url!,
                 ...(args.wordpress_username ? { username: args.wordpress_username, applicationPassword: args.wordpress_application_password! } : {}),
               })
-            : await remote.addFromUrl!(id, args.url!);
+            : openAiFile
+              ? await remote.addFromUrl!(id, openAiFile.download_url, "openai")
+              : await remote.addFromUrl!(id, args.url!);
         if (!added.ok) return toolError(added.error);
         converting = added.converting === true;
       }
@@ -597,7 +658,7 @@ export async function handleImportContent(
   let source: ImportSource | ToolResult;
   try {
     if (wantsUpload) return await uploadLink(jobs!, args.import_id, options.commandless === true);
-    source = jobs ? await jobSourceFor(jobs, args, hasData) : inlineSource(args.data);
+    source = jobs ? await jobSourceFor(jobs, args, hasData, openAiFile?.download_url ?? null) : inlineSource(args.data);
   } catch (err) {
     return toolError(`import_content could not reach its import storage: ${err instanceof Error ? err.message : String(err)}. Nothing was written. Try again in a moment.`);
   }
@@ -629,4 +690,45 @@ export async function handleImportContent(
   } catch (err) {
     return toolError(`import_content failed unexpectedly: ${err instanceof Error ? err.message : String(err)}`);
   }
+}
+
+/** JSON documents go to MAX_JOB_BYTES; a WordPress export (.xml) to MAX_WXR_BYTES, as for upload: true. */
+function isXml(file: FileInput): boolean {
+  return /xml/.test(file.mimeType) || /\.xml$/i.test(file.name ?? "");
+}
+
+/**
+ * Claude's first call with an attached document: the import it goes into (the named one, or a new
+ * one), and its one-time upload link as the upload target (the same link upload: true gives). The
+ * reply text is what a client that ignores input_required would read.
+ */
+async function claudeImportUpload(jobs: ImportJobStore, importId: string | undefined, file: FileInput, fileCall: FileCall): Promise<ToolResult> {
+  if (file.size === 0) return toolError("The attached file is empty, so nothing was checked or written.");
+  const limit = isXml(file) ? MAX_WXR_BYTES : MAX_JOB_BYTES;
+  if (file.size > limit) {
+    return toolError(
+      `The attached file is ${file.size} bytes, and an import takes at most ${limit} (${MB(limit)}) for ${isXml(file) ? "a WordPress export" : "a Writavo import document"}. Nothing was checked or written. Split the blog into two imports.`,
+    );
+  }
+  if (!accepts("import", file)) {
+    return toolError(`The attached file is ${file.mimeType}, which is not an import document (.json) or a WordPress export (.xml). Nothing was checked or written.`);
+  }
+  if (!fileCall.requestUpload) return toolError("This server cannot take an attached file right now. Send the document by url, data or upload: true instead.");
+  let id = importId?.trim() ?? "";
+  if (id) {
+    if (!IMPORT_ID_RE.test(id) || !(await jobs.info(id))) return toolError(NO_SUCH_IMPORT(id.slice(0, 40)));
+  } else {
+    id = await jobs.create();
+  }
+  const link = await jobs.createUpload(id);
+  fileCall.requestUpload(
+    { url: link.url, headers: { Authorization: `Bearer ${link.token}`, "Content-Type": file.mimeType } },
+    { kind: "import", import_id: id },
+  );
+  return withFacts(text(`Import ${id} is waiting for ${file.name ?? "the attached file"}. Nothing has been checked or written yet.`), {
+    kind: "import",
+    import_id: id,
+    stage: "waiting",
+    expires_at: link.expires_at,
+  });
 }

@@ -45,10 +45,14 @@ export function shapedHost(host: AppHost | null | undefined): ShapedHost | null 
  *                         integrations/submissions/reviewer-notes.md): ChatGPT gets the
  *                         CHATGPT_DIRECT_ACTIONS below as tools of their own, and not the three
  *                         generic action tools. Only if OpenAI's review refuses the runner.
+ *   claudeFileTransfer    Phase 4: Claude may send a file attached in the chat to upload_media and
+ *                         import_content itself (src/files/claude-files.ts). Off until Anthropic
+ *                         approves mcp.writavo.com as the upload host for the listing. Claude only.
  */
 export interface HostFlags {
   chatgptPricingLink?: boolean;
   chatgptDirectActions?: boolean;
+  claudeFileTransfer?: boolean;
 }
 
 export type Edit = readonly [string, string];
@@ -245,7 +249,7 @@ function applyEdits(text: string, edits: readonly Edit[]): string {
 
 export function instructionsFor(base: string, host: ShapedHost | null, flags: HostFlags = {}): string {
   if (!host) return base;
-  const edited = applyEdits(base, HOST_INSTRUCTION_EDITS[host]);
+  const edited = applyEdits(applyEdits(base, HOST_INSTRUCTION_EDITS[host]), filesFor(host, flags) ? HOST_FILE_EDITS[host].instructions : []);
   return host === "chatgpt" && flags.chatgptDirectActions ? applyEdits(edited, [CHATGPT_DIRECT_ACTIONS_EDIT]) : edited;
 }
 
@@ -270,13 +274,66 @@ export const HOST_ARGUMENT_EDITS: Record<ShapedHost, Readonly<Record<string, Rea
   chatgpt: { import_content: { upload: [UPLOAD_ARG_EDIT] } },
 };
 
-export function descriptionFor(host: ShapedHost | null, tool: string, base: string): string {
-  return host ? applyEdits(base, HOST_DESCRIPTION_EDITS[host][tool] ?? []) : base;
+export function descriptionFor(host: ShapedHost | null, tool: string, base: string, flags: HostFlags = {}): string {
+  if (!host) return base;
+  const edited = applyEdits(base, HOST_DESCRIPTION_EDITS[host][tool] ?? []);
+  return filesFor(host, flags) ? applyEdits(edited, HOST_FILE_EDITS[host].descriptions[tool] ?? []) : edited;
 }
 
-export function argumentEditsFor(host: ShapedHost | null, tool: string): Readonly<Record<string, readonly Edit[]>> {
-  return host ? HOST_ARGUMENT_EDITS[host][tool] ?? {} : {};
+export function argumentEditsFor(host: ShapedHost | null, tool: string, flags: HostFlags = {}): Readonly<Record<string, readonly Edit[]>> {
+  if (!host) return {};
+  const base = HOST_ARGUMENT_EDITS[host][tool] ?? {};
+  const files = filesFor(host, flags) ? HOST_FILE_EDITS[host].arguments[tool] ?? {} : {};
+  const out: Record<string, readonly Edit[]> = { ...base };
+  for (const [arg, edits] of Object.entries(files)) out[arg] = [...(out[arg] ?? []), ...edits];
+  return out;
 }
+
+// ---------------------------------------------------------------------------------------------
+// Files attached in the chat (AI-apps plan, Phase 4)
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Whether this app is offered `file` on upload_media and import_content: ChatGPT always (its
+ * attachments arrive as `openai/fileParams` file objects, src/files/openai-file.ts), Claude only
+ * with the claudeFileTransfer switch (src/files/claude-files.ts). Every other app: never, and its
+ * surface is unchanged.
+ */
+export function filesFor(host: ShapedHost | null, flags: HostFlags = {}): boolean {
+  return host === "chatgpt" || (host === "claude" && flags.claudeFileTransfer === true);
+}
+
+const ONE_OF_MEDIA: Edit = ["Give exactly one of url or base64.", "Give exactly one of url, base64 or file."];
+const MEDIA_DESCRIPTION: Edit = [
+  "Give it a public https url, or the bytes as base64 with a filename.",
+  "Give it a public https url, the bytes as base64 with a filename, or an image the person attached in this chat as file.",
+];
+const IMPORT_DESCRIPTION: Edit = [
+  "Give the document one of three ways, and it is kept on the server as an import job with its own progress.",
+  "A file the person attached in this chat goes in file: that is the best way, and the call then goes on as it would with that import's import_id. Otherwise give the document one of three ways, and it is kept on the server as an import job with its own progress.",
+];
+const ONE_OF_IMPORT: Edit = ["Give at most one of data, url or upload.", "Give at most one of data, url, upload or file."];
+const filesInstruction = (who: string): Edit => [
+  "upload_media takes an https URL or base64 (a local image: read it, send base64).",
+  `A file the person attached in this chat goes in file, on import_content (an import document or a WordPress export) or upload_media (an image): ${who}, never through this conversation, so prefer it. Otherwise upload_media takes an https URL or base64 (a local image: read it, send base64).`,
+];
+
+/** The edits an app gets with `file` (filesFor): each must match the base text (scripts/hosts.ts). */
+export const HOST_FILE_EDITS: Record<
+  ShapedHost,
+  { instructions: readonly Edit[]; descriptions: Readonly<Record<string, readonly Edit[]>>; arguments: Readonly<Record<string, Readonly<Record<string, readonly Edit[]>>>> }
+> = {
+  claude: {
+    instructions: [filesInstruction("Claude sends it to Writavo itself after the first call")],
+    descriptions: { upload_media: [MEDIA_DESCRIPTION], import_content: [IMPORT_DESCRIPTION] },
+    arguments: { upload_media: { url: [ONE_OF_MEDIA], base64: [ONE_OF_MEDIA] }, import_content: { data: [ONE_OF_IMPORT] } },
+  },
+  chatgpt: {
+    instructions: [filesInstruction("Writavo fetches it from ChatGPT itself")],
+    descriptions: { upload_media: [MEDIA_DESCRIPTION], import_content: [IMPORT_DESCRIPTION] },
+    arguments: { upload_media: { url: [ONE_OF_MEDIA], base64: [ONE_OF_MEDIA] }, import_content: { data: [ONE_OF_IMPORT] } },
+  },
+};
 
 export { applyEdits };
 

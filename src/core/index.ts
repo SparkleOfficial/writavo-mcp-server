@@ -77,3 +77,21 @@ export {
 export { CARD_TOOL_NAMES, CARD_TOOL_REFUSALS } from "../apps/card-tools.js";
 export type { ScreenView, ScreenCsp, CardMeta } from "../apps/screens.js";
 export { SCREEN_VERSION } from "../apps/screen-version.js";
+// Files attached in the chat (AI-apps plan, Phase 4): src/files/.
+export { OPENAI_FILE_HOSTS, isOpenAIFileHost, isOpenAIFileUrl, linkHostForLog } from "../files/openai-hosts.js";
+export { OPENAI_FILE_PARAMS, FILE_ARGUMENT, openAiFileOf } from "../files/openai-file.js";
+export {
+  FILES_EXTENSION,
+  FILES_PROTOCOL_VERSION,
+  MISSING_CLIENT_CAPABILITY,
+  INVALID_REQUEST_STATE,
+  STAGE_MS,
+  STAGE_ID_RE,
+  newStageId,
+  newStageToken,
+  memoryFileStages,
+} from "../files/claude-files.js";
+export type { FileStageStore, StagedFile } from "../files/claude-files.js";
+export { safeGet, refusalOf, SafeFetchError } from "../files/safe-fetch.js";
+export { MAX_IMAGE_BYTES } from "../api/media.js";
+export { filesFor } from "./host-surface.js";

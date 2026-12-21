@@ -234,6 +234,30 @@ to nothing itself and may load images only from the exact media origins the host
 (`screens.mediaOrigins`). Built from `apps/mcp-screens` in the Writavo monorepo into
 `src/apps/generated.ts`; the rules are in `src/apps/screens.ts`.
 
+### Files attached in the chat
+
+A person can hand Writavo an image or an import file from inside the chat, and the bytes never pass
+through the model:
+
+- **ChatGPT:** `upload_media` and `import_content` take `file`, listed in
+  `_meta["openai/fileParams"]`, so ChatGPT fills it with the attachment's four-field file object
+  (`download_url`, `file_id`, `mime_type`, `file_name`). The server fetches `download_url` itself,
+  **only from OpenAI's exact file hosts** (`src/files/openai-hosts.ts`, one list for every fetcher):
+  any other host is refused before a request is made and logged as `file_host_refused` (the host
+  only, never the signed link). Every redirect hop is held to the same list; images and import
+  documents stop at 10 MB.
+- **Claude:** behind the `claudeFileTransfer` switch (off until Anthropic approves the upload host),
+  the same tools take `file` marked `x-mcp-file` (the `io.modelcontextprotocol/files` extension).
+  The first call answers `input_required` with a one-time upload address on the server's own origin;
+  Claude uploads the file there and calls again with `requestState` (signed with a key derived from
+  the connection's own key, so nothing is stored for it). Refusals: `-32021` when a call does not
+  say it can upload, `-32602` for a `requestState` that is not ours, not this call's or expired.
+- **Terminals** keep `upload: true` and its one-time address. Every other app sees no `file` at all.
+
+Every server-side fetch of a link (`url` on either tool, and the attachments) follows the API's
+rules (`src/files/safe-fetch.ts`): https only, no credentials in the link, no private address, each
+redirect re-checked, the body cut off at the limit.
+
 ### Approvals, and turning agents off
 
 When an assistant signed in through the browser deletes something or unpublishes an

@@ -13,6 +13,10 @@ import { forTool, hasKey, keyKindOf, type ToolContext } from "../core/context.js
 import { formatApiError, publishableKeyRefusal, text, toolError, type ToolResult } from "../errors.js";
 import { withFacts } from "../core/screen-facts.js";
 import type { ToolArgs } from "./call.js";
+import { openAiFileOf, openAiFileRefusal } from "../files/openai-file.js";
+import { isOpenAIFileHost } from "../files/openai-hosts.js";
+import { accepts, fileInputOf, notArrivedText, wrongSizeText } from "../files/claude-files.js";
+import type { FileCall } from "../files/file-call.js";
 
 /**
  * THE ONLY GROUPED TOOL (API-6 §2). Uploading is a three step handshake across two endpoints and
@@ -83,10 +87,12 @@ export function decodeBase64(input: string): Uint8Array | null {
   return bytes;
 }
 
-export async function handleUploadMedia(ctx: ToolContext, rawArgs: ToolArgs): Promise<ToolResult> {
+export async function handleUploadMedia(ctx: ToolContext, rawArgs: ToolArgs, fileCall: FileCall | null = null): Promise<ToolResult> {
   const args = (rawArgs ?? {}) as {
     url?: string;
     base64?: string;
+    /** A file attached in the chat (src/files/): ChatGPT's file object or Claude's FileInput. */
+    file?: unknown;
     filename?: string;
     content_type?: string;
     alt_text?: string;
@@ -96,8 +102,9 @@ export async function handleUploadMedia(ctx: ToolContext, rawArgs: ToolArgs): Pr
   if (!hasKey(ctx)) return toolError(ctx.notSignedIn());
   if (keyKindOf(ctx) === "publishable") return publishableKeyRefusal(NAME, "media:write");
 
-  const given = [args.url, args.base64].filter((v) => typeof v === "string" && v.length > 0).length;
-  const choices = "url (a public https URL) or base64 with filename";
+  const hasFile = args.file !== undefined && args.file !== null;
+  const given = [args.url, args.base64].filter((v) => typeof v === "string" && v.length > 0).length + (hasFile ? 1 : 0);
+  const choices = hasFile ? "url (a public https URL), base64 with filename, or file" : "url (a public https URL) or base64 with filename";
   if (given === 0) return toolError(`upload_media needs one of ${choices}.`);
   if (given > 1) return toolError(`upload_media takes one of ${choices}, not several.`);
 
@@ -105,7 +112,13 @@ export async function handleUploadMedia(ctx: ToolContext, rawArgs: ToolArgs): Pr
   let derivedName: string;
   let fetchedType: string | undefined;
 
-  if (args.base64) {
+  if (hasFile) {
+    const attached = await attachedImage(args.file, fileCall);
+    if ("result" in attached) return attached.result;
+    bytes = attached.bytes;
+    derivedName = attached.name;
+    fetchedType = attached.type;
+  } else if (args.base64) {
     if (!args.filename) return toolError("upload_media needs filename with base64, for example hero.png, so the image is stored under a sensible name.");
     const decoded = decodeBase64(args.base64);
     if (!decoded || decoded.byteLength === 0) return toolError("base64 is not valid base64 image data.");
@@ -157,4 +170,59 @@ export async function handleUploadMedia(ctx: ToolContext, rawArgs: ToolArgs): Pr
     if (err instanceof MediaError) return toolError(`upload_media failed: ${err.message}`);
     return formatApiError(err, { tool: NAME, scope: "media:write", entitlement: "none" });
   }
+}
+
+/**
+ * The bytes of an image attached in the chat (AI-apps plan, Phase 4), or the reply to give instead.
+ *   - ChatGPT's file object: download_url must be on OpenAI's file hosts, checked BEFORE any request
+ *     (src/files/openai-hosts.ts), then fetched with every hop held to those hosts and to 10 MB.
+ *   - Claude's FileInput, first call: the size and type are checked, a stage is made, and the
+ *     handler asks for the upload (src/files/file-call.ts answers input_required). Second call: the
+ *     stage's bytes, which must have arrived at the declared size.
+ */
+async function attachedImage(
+  value: unknown,
+  fileCall: FileCall | null,
+): Promise<{ bytes: Uint8Array; name: string; type: string | undefined } | { result: ToolResult }> {
+  const openAi = openAiFileOf(value);
+  if (openAi) {
+    const refusal = openAiFileRefusal(NAME, openAi);
+    if (refusal) return { result: toolError(refusal) };
+    try {
+      const fetched = await fetchImage(openAi.download_url, MAX_IMAGE_BYTES, 30_000, isOpenAIFileHost);
+      const hinted = openAi.mime_type && ACCEPTED_TYPES.includes(openAi.mime_type.toLowerCase()) ? openAi.mime_type.toLowerCase() : undefined;
+      return { bytes: fetched.bytes, name: openAi.file_name ?? fetched.fileName, type: hinted ?? fetched.contentType };
+    } catch (err) {
+      return { result: toolError(`Could not fetch the attached file: ${err instanceof Error ? err.message : String(err)}. Nothing was uploaded.`) };
+    }
+  }
+
+  const input = fileInputOf(value);
+  if (!input || !fileCall) {
+    return { result: toolError("file is not a file attached in this chat. Use url (a public https URL) or base64 with filename instead.") };
+  }
+  if (fileCall.staged) {
+    if (fileCall.staged.kind !== "image" || !fileCall.stages) return { result: toolError(notArrivedText(input.name)) };
+    const bytes = await fileCall.stages.take(fileCall.staged.stage);
+    if (!bytes) return { result: toolError(notArrivedText(input.name)) };
+    if (bytes.byteLength !== input.size) return { result: toolError(wrongSizeText(input.name)) };
+    return { bytes, name: input.name ?? "image", type: ACCEPTED_TYPES.includes(input.mimeType) ? input.mimeType : undefined };
+  }
+  if (input.size === 0) return { result: toolError("The attached file is empty, so nothing was uploaded.") };
+  if (input.size > MAX_IMAGE_BYTES) {
+    return { result: toolError(`The attached image is ${input.size} bytes and the limit is ${MAX_IMAGE_BYTES} (10 MB), so nothing was uploaded. Resize it and attach it again.`) };
+  }
+  if (!accepts("image", input)) {
+    return { result: toolError(`The attached file is ${input.mimeType}, which is not an image Writavo takes, so nothing was uploaded. Accepted: ${ACCEPTED_TYPES.join(", ")}.`) };
+  }
+  if (!fileCall.stages || !fileCall.requestUpload) {
+    return { result: toolError("This server cannot take an attached image right now. Use url (a public https URL) or base64 with filename instead.") };
+  }
+  const stage = await fileCall.stages.create({ size: input.size, mimeType: input.mimeType });
+  fileCall.requestUpload(
+    { url: stage.url, headers: { Authorization: `Bearer ${stage.token}`, "Content-Type": input.mimeType } },
+    { kind: "image", stage: stage.id },
+  );
+  // What a client that ignores input_required would read; Claude gets the upload request instead.
+  return { result: text(`Waiting for ${input.name ?? "the attached image"} to be sent to Writavo. Nothing has been uploaded yet.`) };
 }
