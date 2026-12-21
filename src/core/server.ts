@@ -39,6 +39,28 @@ import type { SiteRouter } from "./sites.js";
 import { NOT_SIGNED_IN_REMOTE } from "./messages.js";
 import { serverInfo } from "./identity.js";
 import { STRUCTURED_OUTPUTS, ensureStructured, structuredOf } from "../tools/output-schemas.js";
+import { ACTIONS, NEVER_ACTIONS } from "../generated/operations.js";
+import { findAction } from "../tools/actions.js";
+import { appHostOf, type AppHost, type ClientSignals } from "./hosts.js";
+import {
+  CHATGPT_DIRECT_ACTIONS,
+  actionRefusal,
+  annotationsFor,
+  applyEdits,
+  argumentEditsFor,
+  descriptionFor,
+  directActionAnnotations,
+  docsFor,
+  hiddenTools,
+  HOST_PROMPT_EDITS,
+  instructionsFor,
+  neverFor,
+  shapeResult,
+  shapedHost,
+  toolRefusal,
+  type HostFlags,
+  type ShapedHost,
+} from "./host-surface.js";
 
 /**
  * THE ONE SET OF TOOLS (MCP-2 item 5), mounted by the hosted Worker at mcp.writavo.com, the only
@@ -82,6 +104,15 @@ export interface CoreOptions {
    * connection is that one Site.
    */
   sites?: SiteRouter;
+  /**
+   * What THIS request says about the app that sent it (AI-apps plan, Phase 2): its User-Agent,
+   * and its clientInfo and capabilities when the request carries them. src/core/hosts.ts reads
+   * the app from it and src/core/host-surface.ts shapes the surface for Claude and ChatGPT. Absent,
+   * or an app it cannot tell: exactly the surface every client got before host shaping.
+   */
+  client?: ClientSignals;
+  /** Per-app switches (src/core/host-surface.ts HostFlags), all off unless set. */
+  hostFlags?: HostFlags;
 }
 
 /**
@@ -195,12 +226,87 @@ export function toolContext(opts: CoreOptions): ToolContext {
   };
 }
 
+/** The app a server was built for, as src/core/hosts.ts read it. For the Worker's log and tests. */
+export function hostOfOptions(opts: Pick<CoreOptions, "client">): AppHost | null {
+  return appHostOf(opts.client);
+}
+
+type Handler = (args: unknown) => Promise<ToolResult>;
+interface ToolConfig {
+  title: string;
+  description: string;
+  inputSchema: Record<string, z.ZodTypeAny>;
+  outputSchema?: unknown;
+  annotations: { title?: string; readOnlyHint: boolean; destructiveHint: boolean; idempotentHint: boolean; openWorldHint: boolean };
+}
+
+/** An input shape with one app's argument description edits applied (src/core/host-surface.ts). */
+function withArgumentEdits(shape: Record<string, z.ZodTypeAny>, edits: Readonly<Record<string, readonly (readonly [string, string])[]>>): Record<string, z.ZodTypeAny> {
+  const names = Object.keys(edits);
+  if (names.length === 0) return shape;
+  const out = { ...shape };
+  for (const name of names) {
+    const schema = out[name];
+    if (schema?.description) out[name] = schema.describe(applyEdits(schema.description, edits[name]!));
+  }
+  return out;
+}
+
+/**
+ * Leave tools out of tools/list while a call to them still reaches their handler (which answers
+ * with the app's refusal). The SDK lists every enabled tool and offers no filter, and a disabled
+ * tool answers "Tool x disabled" instead of our sentence, so its list handler is wrapped. Only
+ * done for an app with something to hide: every other server keeps the SDK's handler untouched.
+ */
+function hideFromList(server: McpServer, hidden: ReadonlySet<string>): void {
+  const handlers = (server.server as unknown as { _requestHandlers?: Map<string, (request: unknown, extra: unknown) => Promise<unknown>> })
+    ._requestHandlers;
+  const original = handlers?.get("tools/list");
+  if (!handlers || !original) {
+    throw new Error("The MCP SDK's tools/list handler was not found, so a tool cannot be hidden per app (src/core/server.ts hideFromList).");
+  }
+  handlers.set("tools/list", async (request, extra) => {
+    const result = (await original(request, extra)) as { tools: { name: string }[] };
+    return { ...result, tools: result.tools.filter((t) => !hidden.has(t.name)) };
+  });
+}
+
+function mapText(result: ToolResult, edit: (text: string) => string): ToolResult {
+  return { ...result, content: result.content.map((c) => (c.type === "text" ? { ...c, text: edit(c.text) } : c)) };
+}
+
 export function createWritavoMcpServer(opts: CoreOptions): McpServer {
   const ctx = toolContext(opts);
+  // Which app this request came from, and its row in the per-app tables (null: today's surface).
+  const shaped: ShapedHost | null = shapedHost(appHostOf(opts.client));
+  const flags: HostFlags = opts.hostFlags ?? {};
 
   // name, title, version, websiteUrl and icons (src/core/identity.ts): what a directory or a
   // client's connector list shows for this server.
-  const server = new McpServer(serverInfo(), { instructions: INSTRUCTIONS });
+  const server = new McpServer(serverInfo(), { instructions: instructionsFor(INSTRUCTIONS, shaped, flags) });
+
+  /**
+   * Every tool goes through here. For an app we do not shape this is registerTool exactly as
+   * before; for Claude and ChatGPT it applies that app's description, argument and annotation
+   * edits, answers a refused tool with its sentence, and shapes each result.
+   */
+  const register = (name: string, config: ToolConfig, handler: Handler): void => {
+    if (!shaped) {
+      server.registerTool(name, config as never, handler as never);
+      return;
+    }
+    const refusal = toolRefusal(shaped, name, flags);
+    const shapedConfig: ToolConfig = {
+      ...config,
+      description: descriptionFor(shaped, name, config.description),
+      inputSchema: withArgumentEdits(config.inputSchema, argumentEditsFor(shaped, name)),
+      annotations: annotationsFor(shaped, name, config.annotations),
+    };
+    const run: Handler = refusal
+      ? async () => toolError(refusal)
+      : async (args) => shapeResult(shaped, await handler(args), flags);
+    server.registerTool(name, shapedConfig as never, run as never);
+  };
 
   // --- Which Site (0154) ---------------------------------------------------
   // Every tool that uses the key takes `site`. It is resolved here, once, into the context the
@@ -244,7 +350,7 @@ export function createWritavoMcpServer(opts: CoreOptions): McpServer {
     // The high-traffic reads also answer with structuredContent against a (loose) outputSchema
     // (src/tools/output-schemas.ts); the text block stays for clients that ignore it.
     const outputSchema = STRUCTURED_OUTPUTS[operation.tool];
-    server.registerTool(
+    register(
       operation.tool,
       {
         title: operation.summary,
@@ -259,7 +365,7 @@ export function createWritavoMcpServer(opts: CoreOptions): McpServer {
     );
   }
 
-  server.registerTool(
+  register(
     UPLOAD_MEDIA.name,
     {
       title: "Upload an image",
@@ -270,7 +376,7 @@ export function createWritavoMcpServer(opts: CoreOptions): McpServer {
     onSite((at) => handleUploadMedia(at.ctx, at.args)),
   );
 
-  server.registerTool(
+  register(
     GET_API_DOCS.name,
     {
       title: "Read the API reference",
@@ -278,13 +384,16 @@ export function createWritavoMcpServer(opts: CoreOptions): McpServer {
       inputSchema: GET_API_DOCS.inputSchema,
       annotations: { title: "Read the API reference", ...READ_ONLY },
     },
-    async (args: unknown) => handleGetApiDocs((args ?? {}) as ToolArgs),
+    async (args: unknown) => {
+      const result = handleGetApiDocs((args ?? {}) as ToolArgs);
+      return shaped ? mapText(result, (t) => docsFor(shaped, t, flags)) : result;
+    },
   );
 
   // --- Billing and import --------------------------------------------------
   // Hand-written like upload_media: each is a flow (a deep link, a resumable batch job) rather
   // than a single request, so neither is a row of the spec.
-  server.registerTool(
+  register(
     START_PLAN_PURCHASE.name,
     {
       title: "Get a plan purchase link",
@@ -296,7 +405,7 @@ export function createWritavoMcpServer(opts: CoreOptions): McpServer {
   );
 
   const importTool = importContentTool(opts.importJobs ?? null);
-  server.registerTool(
+  register(
     importTool.name,
     {
       title: "Import a blog",
@@ -305,11 +414,11 @@ export function createWritavoMcpServer(opts: CoreOptions): McpServer {
       // Idempotent by external_id; it never deletes or unpublishes, so not destructive.
       annotations: { title: "Import a blog", readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },
-    onSite((at) => handleImportContent(at.ctx, at.args, at.importJobs, opts.importBudget)),
+    onSite((at) => handleImportContent(at.ctx, at.args, at.importJobs, opts.importBudget, { commandless: shaped !== null })),
   );
 
   // 0146: waits for a person to decide an approval, so the assistant carries on by itself.
-  server.registerTool(
+  register(
     WAIT_FOR_APPROVAL.name,
     {
       title: "Wait for an approval",
@@ -322,7 +431,7 @@ export function createWritavoMcpServer(opts: CoreOptions): McpServer {
   );
 
   // 0154: the Sites this connection reaches. The one tool that is about the connection itself.
-  server.registerTool(
+  register(
     "list_sites",
     {
       title: "List this connection's Sites",
@@ -334,12 +443,50 @@ export function createWritavoMcpServer(opts: CoreOptions): McpServer {
     async () => ensureStructured(await handleListSites(ctx, opts.sites)),
   );
 
+  // --- Actions, as this app may reach them (src/core/host-surface.ts) ------
+  // Claude and ChatGPT do not find, and cannot run, the actions their directories refuse; the
+  // runners answer such an id with the app's sentence before anything else happens.
+  const searchCatalog = shaped ? ACTIONS.filter((a) => !actionRefusal(shaped, a.operationId)) : ACTIONS;
+  const searchNever = neverFor(shaped, NEVER_ACTIONS);
+  const refusingHidden =
+    (run: Handler): Handler =>
+    async (args) => {
+      if (shaped) {
+        const id = typeof (args as ToolArgs | undefined)?.operation_id === "string" ? String((args as ToolArgs).operation_id).trim() : "";
+        const operation = id ? findAction(id) : undefined;
+        const refusal = actionRefusal(shaped, operation?.operationId ?? id, operation?.tool ?? id);
+        if (refusal) return toolError(refusal);
+      }
+      return run(args);
+    };
+
+  // The fallback for ChatGPT's "one tool = one operation" (host-surface.ts HostFlags, off): the
+  // chosen actions as tools of their own; the three generic tools below are then refused.
+  if (shaped === "chatgpt" && flags.chatgptDirectActions) {
+    for (const id of CHATGPT_DIRECT_ACTIONS) {
+      const operation = ACTIONS.find((a) => a.operationId === id);
+      if (!operation || actionRefusal(shaped, operation.operationId)) {
+        throw new Error(`CHATGPT_DIRECT_ACTIONS names ${id}, which is not an action ChatGPT may run.`);
+      }
+      register(
+        operation.tool,
+        {
+          title: operation.summary,
+          description: operation.description,
+          inputSchema: withSite(inputShapeFor(operation)),
+          annotations: directActionAnnotations(operation.method, operation.annotations),
+        },
+        onSite((at) => callOperation(at.ctx, operation, at.args)),
+      );
+    }
+  }
+
   // --- Actions (MCP-3 decision 5) -----------------------------------------
   // Everything past the everyday content tools, behind three tools instead of a hundred: a search
   // over the generated ACTIONS catalog, and two runners that validate against the chosen row and
   // then go through callOperation like every generated tool. The runners are split by method so
   // a client can let the read-only one run unasked without that ever reaching a write.
-  server.registerTool(
+  register(
     SEARCH_WRITAVO_ACTIONS.name,
     {
       title: "Find a Writavo action",
@@ -347,10 +494,10 @@ export function createWritavoMcpServer(opts: CoreOptions): McpServer {
       inputSchema: SEARCH_WRITAVO_ACTIONS.inputSchema,
       annotations: { title: "Find a Writavo action", ...READ_ONLY },
     },
-    async (args: unknown) => handleSearchActions((args ?? {}) as ToolArgs),
+    async (args: unknown) => handleSearchActions((args ?? {}) as ToolArgs, searchCatalog, searchNever),
   );
 
-  server.registerTool(
+  register(
     READ_WRITAVO_ACTION.name,
     {
       title: "Read through a Writavo action",
@@ -359,10 +506,10 @@ export function createWritavoMcpServer(opts: CoreOptions): McpServer {
       // GET operations only (the handler refuses anything else), so this is honestly read only.
       annotations: { title: "Read through a Writavo action", ...READ_ONLY },
     },
-    onSite((at) => handleReadAction(at.ctx, at.args)),
+    refusingHidden(onSite((at) => handleReadAction(at.ctx, at.args))),
   );
 
-  server.registerTool(
+  register(
     RUN_WRITAVO_ACTION.name,
     {
       title: "Run a Writavo action",
@@ -372,22 +519,27 @@ export function createWritavoMcpServer(opts: CoreOptions): McpServer {
       // declared destructive; each action still asks first and may need approval on its own terms.
       annotations: { title: "Run a Writavo action", readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
     },
-    onSite((at) => handleRunAction(at.ctx, at.args)),
+    refusingHidden(onSite((at) => handleRunAction(at.ctx, at.args))),
   );
 
   // --- Resources ---------------------------------------------------------
+  // The reference as this app reads it: without the tools and actions it is not offered.
+  const shapedResource = <R extends { contents: { text?: unknown }[] }>(resource: R): R =>
+    shaped
+      ? { ...resource, contents: resource.contents.map((c) => (typeof c.text === "string" ? { ...c, text: docsFor(shaped, c.text, flags) } : c)) }
+      : resource;
   server.registerResource(
     apiReferenceResource.name,
     apiReferenceResource.uri,
     { description: apiReferenceResource.description, mimeType: apiReferenceResource.mimeType },
-    async () => readApiReference(),
+    async () => shapedResource(readApiReference()),
   );
 
   server.registerResource(
     errorCodesResource.name,
     errorCodesResource.uri,
     { description: errorCodesResource.description, mimeType: errorCodesResource.mimeType },
-    async () => readErrorCodes(),
+    async () => shapedResource(readErrorCodes()),
   );
 
   server.registerResource(
@@ -445,8 +597,23 @@ export function createWritavoMcpServer(opts: CoreOptions): McpServer {
           .describe("Where the blog's content lives now, for example a database, an export file or a folder in the workspace."),
       },
     },
-    async (args) => migrateContentPrompt(args as { source?: string }),
+    async (args) => {
+      const prompt = migrateContentPrompt(args as { source?: string });
+      const edits = shaped ? HOST_PROMPT_EDITS[shaped]["migrate-content"] ?? [] : [];
+      if (edits.length === 0) return prompt;
+      return {
+        ...prompt,
+        messages: prompt.messages.map((m) =>
+          m.content.type === "text" ? { ...m, content: { ...m.content, text: applyEdits(m.content.text, edits) } } : m,
+        ),
+      };
+    },
   );
+
+  if (shaped) {
+    const hidden = hiddenTools(shaped, flags);
+    if (hidden.size > 0) hideFromList(server, hidden);
+  }
 
   return server;
 }

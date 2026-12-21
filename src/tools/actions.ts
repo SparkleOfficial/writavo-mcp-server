@@ -410,7 +410,12 @@ export const SEARCH_WRITAVO_ACTIONS = {
   },
 };
 
-export function handleSearchActions(rawArgs: ToolArgs, catalog: ActionCatalog = ACTIONS): ToolResult {
+export function handleSearchActions(
+  rawArgs: ToolArgs,
+  catalog: ActionCatalog = ACTIONS,
+  /** The NEVER list as this app reads it (src/core/host-surface.ts neverFor). */
+  never: readonly NeverAction[] = NEVER_ACTIONS,
+): ToolResult {
   const args = rawArgs ?? {};
   const query = typeof args.query === "string" ? args.query : "";
   const area = typeof args.area === "string" && args.area.length > 0 ? args.area : undefined;
@@ -426,7 +431,7 @@ export function handleSearchActions(rawArgs: ToolArgs, catalog: ActionCatalog = 
     return toolError(`Say what you are looking for in a few words, or pass an area to list it. Areas: ${[...new Set(catalog.map((a) => a.area))].join(", ")}.`);
   }
 
-  const matches = searchCatalog(query, { area, limit }, catalog);
+  const matches = searchCatalog(query, { area, limit }, catalog, never);
   if (matches.length === 0) {
     return text(
       [

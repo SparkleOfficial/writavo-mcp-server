@@ -205,6 +205,18 @@ Some things are not reachable from an assistant at all, whatever scopes the key 
 
 All of these stay in the dashboard.
 
+### What each AI app is shown
+
+The server reads which app is calling from the request's own `User-Agent` and shapes what it
+shows only for the two apps whose directories review it: Claude (`Claude-User`, `claude-code/`)
+and ChatGPT (`openai-mcp`, which includes Codex). Neither is offered `start_plan_purchase` or the
+billing actions that buy, top up or charge a card; ChatGPT also gets no billing links or upgrade
+pointers in any answer (one plain pricing link at a limit moment, behind a switch that is off).
+For both, the import upload reply gives an address and a header instead of a ready-made command,
+and internal error text is withheld. Every other app, and any app the server cannot tell, gets
+the full surface, byte for byte as before. The rules are in `src/core/host-surface.ts`; the
+generated table of what each app sees is [`HOSTS.md`](HOSTS.md).
+
 ### Approvals, and turning agents off
 
 When an assistant signed in through the browser deletes something or unpublishes an
@@ -287,6 +299,7 @@ descriptions and reference text are generated, not written:
 npm run build       check the generated tools are current, then compile
 npm run gen         regenerate from the vendored openapi.yaml
 npm test            run the offline smoke checks (the core over an in-memory MCP client, imports and more, against a stub API)
+npm run test:hosts  what each AI app is shown: unknown apps equal the pre-shaping snapshot, Claude and ChatGPT their own (--write to update)
 npm run gen:check   fails if the committed tool surface is stale
 ```
 

@@ -1,8 +1,9 @@
 import { WritavoApiError, type ApprovalInfo } from "./api/client.js";
 import { ERRORS_BY_CODE } from "./generated/errors.js";
 import { SCOPE_SCREEN } from "./generated/scopes.js";
-import { AGENTS_URL, BILLING_URL, KEYS_URL } from "./core/constants.js";
+import { AGENTS_URL, KEYS_URL } from "./core/constants.js";
 import { redact } from "./core/redact.js";
+import { UPGRADE_SUFFIX } from "./core/host-surface.js";
 
 export interface ToolResult {
   content: { type: "text"; text: string }[];
@@ -92,7 +93,7 @@ export function formatApiError(err: unknown, ctx: ErrorContext): ToolResult {
     }
   }
   if (err.code === "NOT_ENTITLED" && ctx.entitlement && ctx.entitlement !== "none") {
-    lines.push("", `The plan feature this needs is ${ctx.entitlement}. Upgrade at ${BILLING_URL}.`);
+    lines.push("", `The plan feature this needs is ${ctx.entitlement}.${UPGRADE_SUFFIX}`);
   }
   // The catalog speaks HTTP (the Writavo-Approval header); a model speaks tool arguments.
   if (err.code === "APPROVAL_INVALID") {

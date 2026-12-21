@@ -304,7 +304,7 @@ async function jobSourceFor(jobs: ImportJobStore, args: { data?: unknown; url?: 
   return { ...jobSource(jobs, importId, document), openMs: Date.now() - opened };
 }
 
-async function uploadLink(jobs: ImportJobStore, importId: string | undefined): Promise<ToolResult> {
+async function uploadLink(jobs: ImportJobStore, importId: string | undefined, commandless = false): Promise<ToolResult> {
   let id = importId?.trim() ?? "";
   if (id) {
     if (!IMPORT_ID_RE.test(id) || !(await jobs.info(id))) return toolError(NO_SUCH_IMPORT(id));
@@ -312,6 +312,24 @@ async function uploadLink(jobs: ImportJobStore, importId: string | undefined): P
     id = await jobs.create();
   }
   const link = await jobs.createUpload(id);
+  if (commandless) {
+    // The reviewed apps (src/core/host-surface.ts, Lesson A4.2): an address and a header, never a
+    // command to run. The model writes its own request, and only if it can run commands.
+    return text(
+      [
+        `Import ${id} is waiting for its document. Nothing has been checked or written yet.`,
+        "",
+        `Upload address (HTTP PUT): ${link.url}`,
+        `Header: Authorization: Bearer ${link.token}`,
+        `Body: the file's bytes, either a Writavo import document (JSON, Content-Type application/json, up to ${MB(MAX_JOB_BYTES)}) or a WordPress export file as it is (.xml, up to ${MB(MAX_WXR_BYTES)}, converted on the server).`,
+        "",
+        `The address works once, for ${UPLOAD_LINK_MINUTES} minutes (until ${link.expires_at}). If this import already holds a document, the upload is added to it (entries with the same ref, slug or external_id replace the stored ones).`,
+        "If you can run commands on the person's computer, send the file there yourself with that header. If you cannot, use url (a file at an https URL) or data (a small document) instead.",
+        "The token in that header is a credential for this upload only: do not show it to anyone else or put it in a file.",
+        `When the upload answers ok, call import_content ${JSON.stringify({ import_id: id })} for the dry run.`,
+      ].join("\n"),
+    );
+  }
   return text(
     [
       `Import ${id} is waiting for its document. Nothing has been checked or written yet.`,
@@ -444,6 +462,8 @@ export async function handleImportContent(
   rawArgs: ToolArgs,
   jobs: ImportJobStore | null = null,
   budget?: ImportBudget,
+  /** commandless: the upload reply gives an address and a header, not a command (the reviewed apps). */
+  options: { commandless?: boolean } = {},
 ): Promise<ToolResult> {
   const args = (rawArgs ?? {}) as {
     data?: unknown;
@@ -552,7 +572,7 @@ export async function handleImportContent(
 
   let source: ImportSource | ToolResult;
   try {
-    if (wantsUpload) return await uploadLink(jobs!, args.import_id);
+    if (wantsUpload) return await uploadLink(jobs!, args.import_id, options.commandless === true);
     source = jobs ? await jobSourceFor(jobs, args, hasData) : inlineSource(args.data);
   } catch (err) {
     return toolError(`import_content could not reach its import storage: ${err instanceof Error ? err.message : String(err)}. Nothing was written. Try again in a moment.`);

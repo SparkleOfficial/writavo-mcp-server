@@ -13,7 +13,11 @@
  * process.env, touches a filesystem or keeps a key in module state; the smoke test walks the
  * import graph to hold that line.
  */
-export { createWritavoMcpServer, toolContext, CORE_LOCAL_TOOL_NAMES, INSTRUCTIONS } from "./server.js";
+export { createWritavoMcpServer, toolContext, CORE_LOCAL_TOOL_NAMES, INSTRUCTIONS, hostOfOptions } from "./server.js";
+export { appHostOf, clientLogFields, screensOf, shapedHostOfUserAgent, APP_HOSTS, UI_EXTENSION } from "./hosts.js";
+export type { AppHost, ClientSignals } from "./hosts.js";
+export { shapedHost, SHAPED_HOSTS, CHATGPT_DIRECT_ACTIONS, PRICING_URL } from "./host-surface.js";
+export type { HostFlags, ShapedHost } from "./host-surface.js";
 export { serverInfo, SERVER_NAME, SERVER_TITLE, SERVER_DESCRIPTION, SERVER_ICONS, ICON_SIZES, WEBSITE_URL } from "./identity.js";
 export type { ServerIcon } from "./identity.js";
 export {
