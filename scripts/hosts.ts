@@ -62,6 +62,7 @@ import {
   type ShapedHost,
 } from "../src/core/host-surface.js";
 import { ACTIONS, NEVER_ACTIONS } from "../src/generated/operations.js";
+import { SCREEN_TOOL_NAMES, SCREEN_URI, screenToolMeta } from "../src/apps/screens.js";
 import { ERRORS_BY_CODE } from "../src/generated/errors.js";
 import { referenceSection } from "../src/generated/reference.js";
 import { readErrorCodes } from "../src/resources/index.js";
@@ -219,7 +220,29 @@ async function uploadReply(options: Record<string, unknown>): Promise<CallOut> {
   }
 }
 
-const stable = (value: unknown): string => `${JSON.stringify(value, null, 2)}\n`;
+/** Snapshot text. The screen's URI is written without its build version, so a screen rebuild alone changes no snapshot. */
+const stable = (value: unknown): string => `${JSON.stringify(value, null, 2).split(SCREEN_URI).join("ui://writavo/app-<SCREEN_VERSION>")}\n`;
+
+/**
+ * The surface with EXACTLY what the in-chat screens added (AI-apps plan Phase 3a) taken out: the
+ * screen tools' _meta and the one ui:// resource. The screens are an addition for every app, so
+ * unknown.json (written before host shaping, never regenerated) is compared with this. Anything
+ * else that changed, or a screen addition that is not exactly the expected one, still fails.
+ */
+export function withoutScreens(surface: Record<string, unknown>): { surface: Record<string, unknown>; problems: string[] } {
+  const problems: string[] = [];
+  const tools = (surface.tools as { name: string; _meta?: Record<string, unknown> }[]).map((t) => {
+    if (!SCREEN_TOOL_NAMES.includes(t.name)) return t;
+    if (JSON.stringify(t._meta) !== JSON.stringify(screenToolMeta(t.name))) problems.push(`${t.name}: _meta is not exactly the screen's`);
+    const { _meta, ...rest } = t;
+    void _meta;
+    return rest;
+  });
+  const resources = surface.resources as { uri: string }[];
+  const screens = resources.filter((r) => r.uri.startsWith("ui://"));
+  if (screens.length !== 1 || screens[0]!.uri !== SCREEN_URI) problems.push(`expected one screen resource ${SCREEN_URI}, got ${screens.map((r) => r.uri).join(", ") || "none"}`);
+  return { surface: { ...surface, tools, resources: resources.filter((r) => !r.uri.startsWith("ui://")) }, problems };
+}
 
 // ---------------------------------------------------------------------------------------------
 // The apps, as their requests look
@@ -527,9 +550,11 @@ async function main(): Promise<void> {
   const problems = hostEditProblems(baseline);
   check("hostEditProblems() finds nothing", problems.length === 0, problems.join("\n      "));
 
-  console.log("\n3  unknown apps: exactly the surface from before host shaping");
+  console.log("\n3  unknown apps: exactly the surface from before host shaping, plus the screens (Phase 3a)");
   for (const [label, probe] of Object.entries(UNSHAPED)) {
-    const got = stable(await surfaceOf(probe));
+    const screened = withoutScreens(await surfaceOf(probe));
+    check(`${label}: the screens added exactly their tool _meta and one resource`, screened.problems.length === 0, screened.problems.join("; "));
+    const got = stable(screened.surface);
     check(`${label} (${appHostOf(probe) ?? "unknown"}) equals unknown.json byte for byte`, got === baselineText, firstDifference(got, baselineText));
   }
 

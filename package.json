@@ -39,6 +39,7 @@
     "smoke": "tsx scripts/smoke.ts",
     "integration": "tsx scripts/integration.ts",
     "test:hosts": "tsx scripts/hosts.ts",
+    "test:screens": "tsx scripts/screens.ts",
     "test": "npm run smoke",
     "gen": "node scripts/gen-mcp-tools.mjs",
     "gen:check": "node scripts/gen-mcp-tools.mjs --check"

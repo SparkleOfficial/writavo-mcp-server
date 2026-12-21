@@ -1,4 +1,4 @@
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { McpServer, ResourceTemplate } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { OPERATIONS } from "../generated/operations.js";
 import { callOperation, type ToolArgs } from "../tools/call.js";
@@ -61,6 +61,16 @@ import {
   type HostFlags,
   type ShapedHost,
 } from "./host-surface.js";
+import {
+  MCP_APP_MIME_TYPE,
+  SCREEN_DESCRIPTION,
+  SCREEN_TITLE,
+  SCREEN_URI,
+  hasScreen,
+  readScreen,
+  screenToolMeta,
+  withScreen,
+} from "../apps/screens.js";
 
 /**
  * THE ONE SET OF TOOLS (MCP-2 item 5), mounted by the hosted Worker at mcp.writavo.com, the only
@@ -113,6 +123,12 @@ export interface CoreOptions {
   client?: ClientSignals;
   /** Per-app switches (src/core/host-surface.ts HostFlags), all off unless set. */
   hostFlags?: HostFlags;
+  /**
+   * The in-chat screens (src/apps/screens.ts, AI-apps plan Phase 3a). mediaOrigins: the exact origins
+   * the screen may load a Site's images from (its CSP lists them and nothing wider; anything that is
+   * not an exact origin is dropped). Unset: no images in the screens, which still work.
+   */
+  screens?: { mediaOrigins?: readonly string[] };
 }
 
 /**
@@ -237,6 +253,8 @@ interface ToolConfig {
   description: string;
   inputSchema: Record<string, z.ZodTypeAny>;
   outputSchema?: unknown;
+  /** Only the screen tools carry one (the screen they open, src/apps/screens.ts). */
+  _meta?: Record<string, unknown>;
   annotations: { title?: string; readOnlyHint: boolean; destructiveHint: boolean; idempotentHint: boolean; openWorldHint: boolean };
 }
 
@@ -280,6 +298,7 @@ export function createWritavoMcpServer(opts: CoreOptions): McpServer {
   // Which app this request came from, and its row in the per-app tables (null: today's surface).
   const shaped: ShapedHost | null = shapedHost(appHostOf(opts.client));
   const flags: HostFlags = opts.hostFlags ?? {};
+  const mediaOrigins: readonly string[] = opts.screens?.mediaOrigins ?? [];
 
   // name, title, version, websiteUrl and icons (src/core/identity.ts): what a directory or a
   // client's connector list shows for this server.
@@ -350,6 +369,14 @@ export function createWritavoMcpServer(opts: CoreOptions): McpServer {
     // The high-traffic reads also answer with structuredContent against a (loose) outputSchema
     // (src/tools/output-schemas.ts); the text block stays for clients that ignore it.
     const outputSchema = STRUCTURED_OUTPUTS[operation.tool];
+    // The tools that open an in-chat screen (src/apps/screens.ts) link to it and add the view to
+    // their result; their text block is unchanged, so a client without screens reads what it did.
+    const screenMeta = screenToolMeta(operation.tool);
+    const call = (at: Scoped) => callOperation(at.ctx, operation, at.args, undefined, Boolean(outputSchema || screenMeta));
+    const finish = (result: ToolResult): ToolResult => {
+      const out = outputSchema ? ensureStructured(result) : result;
+      return screenMeta ? withScreen(operation.tool, out, mediaOrigins) : out;
+    };
     register(
       operation.tool,
       {
@@ -357,11 +384,10 @@ export function createWritavoMcpServer(opts: CoreOptions): McpServer {
         description: operation.description,
         inputSchema: withSite(inputShapeFor(operation)),
         ...(outputSchema ? { outputSchema } : {}),
+        ...(screenMeta ? { _meta: screenMeta } : {}),
         annotations: operation.annotations,
       },
-      outputSchema
-        ? onSite(async (at) => ensureStructured(await callOperation(at.ctx, operation, at.args, undefined, true)))
-        : onSite((at) => callOperation(at.ctx, operation, at.args)),
+      outputSchema || screenMeta ? onSite(async (at) => finish(await call(at))) : onSite((at) => callOperation(at.ctx, operation, at.args)),
     );
   }
 
@@ -555,6 +581,30 @@ export function createWritavoMcpServer(opts: CoreOptions): McpServer {
     { description: importFormatResource.description, mimeType: importFormatResource.mimeType },
     async () => readImportFormat(),
   );
+
+  // --- The in-chat screen (src/apps/screens.ts) ---------------------------
+  // One document for every view, under a URI that carries the build's version. Earlier builds'
+  // URIs answer with the current screen (a chat opened before a deploy keeps working); they are not
+  // listed. Not registered at all when no screen was built, so the tools stay text-only.
+  if (hasScreen()) {
+    const host = shaped;
+    server.registerResource(
+      "app",
+      SCREEN_URI,
+      { title: SCREEN_TITLE, description: SCREEN_DESCRIPTION, mimeType: MCP_APP_MIME_TYPE },
+      async (uri) => readScreen(uri.href, host, mediaOrigins) ?? { contents: [] },
+    );
+    server.registerResource(
+      "app-earlier-build",
+      new ResourceTemplate("ui://writavo/app-{version}", { list: undefined }),
+      { title: SCREEN_TITLE, description: SCREEN_DESCRIPTION, mimeType: MCP_APP_MIME_TYPE },
+      async (uri) => {
+        const read = readScreen(uri.href, host, mediaOrigins);
+        if (!read) throw new Error(`No screen at ${uri.href}.`);
+        return read;
+      },
+    );
+  }
 
   // --- Prompts -----------------------------------------------------------
   server.registerPrompt(

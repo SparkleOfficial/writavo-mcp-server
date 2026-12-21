@@ -217,6 +217,18 @@ and internal error text is withheld. Every other app, and any app the server can
 the full surface, byte for byte as before. The rules are in `src/core/host-surface.ts`; the
 generated table of what each app sees is [`HOSTS.md`](HOSTS.md).
 
+### In-chat screens
+
+In apps that draw MCP Apps screens (Claude, ChatGPT and others), `list_articles` opens a card with the
+Site's articles (status filters, title search, pages) and `get_article`, `create_article` and
+`update_article` open the article card (status, featured image, excerpt, how it reads in search,
+Open in Writavo). The tools link to one resource, `ui://writavo/app-<version>`
+(`text/html;profile=mcp-app`), and say which view to draw in `structuredContent.view`. The text block
+of every tool is unchanged, so an app without screens reads what it always did. The card connects
+to nothing itself and may load images only from the exact media origins the host passes in
+(`screens.mediaOrigins`). Built from `apps/mcp-screens` in the Writavo monorepo into
+`src/apps/generated.ts`; the rules are in `src/apps/screens.ts`.
+
 ### Approvals, and turning agents off
 
 When an assistant signed in through the browser deletes something or unpublishes an
@@ -300,6 +312,7 @@ npm run build       check the generated tools are current, then compile
 npm run gen         regenerate from the vendored openapi.yaml
 npm test            run the offline smoke checks (the core over an in-memory MCP client, imports and more, against a stub API)
 npm run test:hosts  what each AI app is shown: unknown apps equal the pre-shaping snapshot, Claude and ChatGPT their own (--write to update)
+npm run test:screens  the in-chat screen: resource, exact-host CSP, tool _meta, the view on each result
 npm run gen:check   fails if the committed tool surface is stale
 ```
 

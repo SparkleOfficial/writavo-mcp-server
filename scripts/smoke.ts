@@ -303,8 +303,11 @@ async function main(): Promise<void> {
 
     const resources = (await client.listResources()).resources;
     check(
-      "the four resources are listed, including the import format",
-      resources.length === 4 && resources.some((r) => r.uri === "writavo://import-format"),
+      "the four writavo:// resources are listed, including the import format, and the one in-chat screen (scripts/screens.ts)",
+      resources.filter((r) => r.uri.startsWith("writavo://")).length === 4 &&
+        resources.some((r) => r.uri === "writavo://import-format") &&
+        resources.filter((r) => r.uri.startsWith("ui://writavo/app-")).length === 1 &&
+        resources.length === 5,
       resources.map((r) => r.uri).join(", "),
     );
     const prompts = (await client.listPrompts()).prompts;

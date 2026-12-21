@@ -345,6 +345,15 @@
       },
       "execution": {
         "taskSupport": "forbidden"
+      },
+      "_meta": {
+        "ui": {
+          "resourceUri": "ui://writavo/app-<SCREEN_VERSION>"
+        },
+        "openai/outputTemplate": "ui://writavo/app-<SCREEN_VERSION>",
+        "openai/toolInvocation/invoking": "Loading articles",
+        "openai/toolInvocation/invoked": "Articles loaded",
+        "openai/widgetAccessible": true
       }
     },
     {
@@ -613,6 +622,15 @@
       },
       "execution": {
         "taskSupport": "forbidden"
+      },
+      "_meta": {
+        "ui": {
+          "resourceUri": "ui://writavo/app-<SCREEN_VERSION>"
+        },
+        "openai/outputTemplate": "ui://writavo/app-<SCREEN_VERSION>",
+        "openai/toolInvocation/invoking": "Saving the draft",
+        "openai/toolInvocation/invoked": "Draft saved",
+        "openai/widgetAccessible": true
       }
     },
     {
@@ -706,6 +724,15 @@
       },
       "execution": {
         "taskSupport": "forbidden"
+      },
+      "_meta": {
+        "ui": {
+          "resourceUri": "ui://writavo/app-<SCREEN_VERSION>"
+        },
+        "openai/outputTemplate": "ui://writavo/app-<SCREEN_VERSION>",
+        "openai/toolInvocation/invoking": "Opening the article",
+        "openai/toolInvocation/invoked": "Article opened",
+        "openai/widgetAccessible": true
       }
     },
     {
@@ -986,6 +1013,15 @@
       },
       "execution": {
         "taskSupport": "forbidden"
+      },
+      "_meta": {
+        "ui": {
+          "resourceUri": "ui://writavo/app-<SCREEN_VERSION>"
+        },
+        "openai/outputTemplate": "ui://writavo/app-<SCREEN_VERSION>",
+        "openai/toolInvocation/invoking": "Saving the article",
+        "openai/toolInvocation/invoked": "Article saved",
+        "openai/widgetAccessible": true
       }
     },
     {
@@ -4028,6 +4064,13 @@
       "uri": "writavo://import-format",
       "description": "The file format import_content reads to bring an existing blog into a Site: every field explained, a sample document, and the JSON Schema, emitted from the same definition the importer validates with.",
       "mimeType": "text/markdown"
+    },
+    {
+      "name": "app",
+      "title": "Writavo",
+      "uri": "ui://writavo/app-<SCREEN_VERSION>",
+      "description": "A Site's articles in the chat: the article card (status, image, excerpt and search fields) and the article list with filters, search and pages.",
+      "mimeType": "text/html;profile=mcp-app"
     }
   ],
   "prompts": [
