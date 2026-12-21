@@ -62,7 +62,8 @@ import {
   type ShapedHost,
 } from "../src/core/host-surface.js";
 import { ACTIONS, NEVER_ACTIONS } from "../src/generated/operations.js";
-import { SCREEN_TOOL_NAMES, SCREEN_URI, screenToolMeta } from "../src/apps/screens.js";
+import { SCREEN_TOOL_NAMES, SCREEN_URI, screenOnlyToolMeta, screenToolMeta } from "../src/apps/screens.js";
+import { CARD_TOOL_NAMES } from "../src/apps/card-tools.js";
 import { ERRORS_BY_CODE } from "../src/generated/errors.js";
 import { referenceSection } from "../src/generated/reference.js";
 import { readErrorCodes } from "../src/resources/index.js";
@@ -224,20 +225,29 @@ async function uploadReply(options: Record<string, unknown>): Promise<CallOut> {
 const stable = (value: unknown): string => `${JSON.stringify(value, null, 2).split(SCREEN_URI).join("ui://writavo/app-<SCREEN_VERSION>")}\n`;
 
 /**
- * The surface with EXACTLY what the in-chat screens added (AI-apps plan Phase 3a) taken out: the
- * screen tools' _meta and the one ui:// resource. The screens are an addition for every app, so
+ * The surface with EXACTLY what the in-chat screens added (AI-apps plan Phases 3a and 3b) taken out:
+ * the screen tools' _meta, the screen-only tools, and the one ui:// resource. The screens are an addition for every app, so
  * unknown.json (written before host shaping, never regenerated) is compared with this. Anything
  * else that changed, or a screen addition that is not exactly the expected one, still fails.
  */
 export function withoutScreens(surface: Record<string, unknown>): { surface: Record<string, unknown>; problems: string[] } {
   const problems: string[] = [];
-  const tools = (surface.tools as { name: string; _meta?: Record<string, unknown> }[]).map((t) => {
-    if (!SCREEN_TOOL_NAMES.includes(t.name)) return t;
-    if (JSON.stringify(t._meta) !== JSON.stringify(screenToolMeta(t.name))) problems.push(`${t.name}: _meta is not exactly the screen's`);
-    const { _meta, ...rest } = t;
-    void _meta;
-    return rest;
-  });
+  const listed = surface.tools as { name: string; _meta?: Record<string, unknown> }[];
+  // Phase 3b: the screen-only tools (visibility ["app"]) are part of the screens' addition, exactly as declared.
+  for (const name of CARD_TOOL_NAMES) {
+    const t = listed.find((x) => x.name === name);
+    if (!t) problems.push(`${name}: the screen-only tool is not listed`);
+    else if (JSON.stringify(t._meta) !== JSON.stringify(screenOnlyToolMeta())) problems.push(`${name}: _meta is not exactly the screen-only tools'`);
+  }
+  const tools = listed
+    .filter((t) => !(CARD_TOOL_NAMES as readonly string[]).includes(t.name))
+    .map((t) => {
+      if (!SCREEN_TOOL_NAMES.includes(t.name)) return t;
+      if (JSON.stringify(t._meta) !== JSON.stringify(screenToolMeta(t.name))) problems.push(`${t.name}: _meta is not exactly the screen's`);
+      const { _meta, ...rest } = t;
+      void _meta;
+      return rest;
+    });
   const resources = surface.resources as { uri: string }[];
   const screens = resources.filter((r) => r.uri.startsWith("ui://"));
   if (screens.length !== 1 || screens[0]!.uri !== SCREEN_URI) problems.push(`expected one screen resource ${SCREEN_URI}, got ${screens.map((r) => r.uri).join(", ") || "none"}`);
@@ -466,7 +476,11 @@ function hostsMarkdown(surfaces: Record<string, Record<string, unknown>>): strin
   for (const c of cols) for (const n of names(surfaces[c]!)) all.add(n);
   const ann = (c: string, tool: string): Record<string, unknown> | undefined =>
     (surfaces[c]!.tools as { name: string; annotations?: Record<string, unknown> }[]).find((t) => t.name === tool)?.annotations;
+  const screenOnly = (tool: string) => (CARD_TOOL_NAMES as readonly string[]).includes(tool);
+  /** What a model is offered: the screen-only tools are listed to the in-chat screen alone (visibility ["app"]). */
+  const modelNames = (c: string) => names(surfaces[c]!).filter((n) => !screenOnly(n));
   const cell = (c: string, tool: string): string => {
+    if (screenOnly(tool)) return "screen only";
     const a = ann(c, tool);
     if (!a) {
       const host = c === "unknown" ? null : c === "claude" ? "claude" : "chatgpt";
@@ -484,7 +498,8 @@ function hostsMarkdown(surfaces: Record<string, Record<string, unknown>>): strin
     "",
     "| | " + cols.map((c) => label[c]).join(" | ") + " |",
     "|---|" + cols.map(() => "---").join("|") + "|",
-    "| Tools listed | " + cols.map((c) => String(names(surfaces[c]!).length)).join(" | ") + " |",
+    "| Tools a model is offered | " + cols.map((c) => String(modelNames(c).length)).join(" | ") + " |",
+    "| Screen-only tools (MCP Apps visibility app; listed to the in-chat screen, never the model) | " + cols.map(() => String(CARD_TOOL_NAMES.length)).join(" | ") + " |",
     "| Actions search can return | " +
       cols
         .map((c) => (c === "chatgpt-direct" ? `${CHATGPT_DIRECT_ACTIONS.length} (as tools)` : String(ACTIONS.length - (c === "unknown" ? 0 : HOST_UNUSABLE_ACTIONS[c === "claude" ? "claude" : "chatgpt"].size))))
@@ -550,7 +565,7 @@ async function main(): Promise<void> {
   const problems = hostEditProblems(baseline);
   check("hostEditProblems() finds nothing", problems.length === 0, problems.join("\n      "));
 
-  console.log("\n3  unknown apps: exactly the surface from before host shaping, plus the screens (Phase 3a)");
+  console.log("\n3  unknown apps: exactly the surface from before host shaping, plus the screens (Phases 3a and 3b)");
   for (const [label, probe] of Object.entries(UNSHAPED)) {
     const screened = withoutScreens(await surfaceOf(probe));
     check(`${label}: the screens added exactly their tool _meta and one resource`, screened.problems.length === 0, screened.problems.join("; "));

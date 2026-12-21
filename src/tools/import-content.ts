@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { hasKey, keyKindOf, forTool, type ToolContext } from "../core/context.js";
 import { publishableKeyRefusal, text, toolError, type ToolResult } from "../errors.js";
+import { withFacts, type ImportFacts } from "../core/screen-facts.js";
 import { IMPORT_FORMAT_SECTIONS, importFormatSection, type ImportFormatSection } from "../import/format.js";
 import { runImport, type ImportBudget, type ImportSource } from "../import/engine.js";
 import { convertWxr, looksLikeWxr, MAX_WXR_BYTES } from "../import/wordpress/index.js";
@@ -312,10 +313,12 @@ async function uploadLink(jobs: ImportJobStore, importId: string | undefined, co
     id = await jobs.create();
   }
   const link = await jobs.createUpload(id);
+  // The Import view: waiting for the file. The token and the address stay in the text for the model.
+  const facts: ImportFacts = { kind: "import", import_id: id, stage: "waiting", expires_at: link.expires_at };
   if (commandless) {
     // The reviewed apps (src/core/host-surface.ts, Lesson A4.2): an address and a header, never a
     // command to run. The model writes its own request, and only if it can run commands.
-    return text(
+    return withFacts(text(
       [
         `Import ${id} is waiting for its document. Nothing has been checked or written yet.`,
         "",
@@ -328,9 +331,9 @@ async function uploadLink(jobs: ImportJobStore, importId: string | undefined, co
         "The token in that header is a credential for this upload only: do not show it to anyone else or put it in a file.",
         `When the upload answers ok, call import_content ${JSON.stringify({ import_id: id })} for the dry run.`,
       ].join("\n"),
-    );
+    ), facts);
   }
-  return text(
+  return withFacts(text(
     [
       `Import ${id} is waiting for its document. Nothing has been checked or written yet.`,
       "",
@@ -343,7 +346,7 @@ async function uploadLink(jobs: ImportJobStore, importId: string | undefined, co
       "The token in that command is a credential for this upload only: do not show it to anyone else or put it in a file.",
       `When it answers ok, call import_content ${JSON.stringify({ import_id: id })} for the dry run.`,
     ].join("\n"),
-  );
+  ), facts);
 }
 
 /**
@@ -365,6 +368,19 @@ function batchReportForStatus(report: string): string {
     out.push(line);
   }
   return out.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+
+/** A background run as the Import view draws it (src/core/screen-facts.ts). */
+function runFacts(importId: string, st: BackgroundStatus): ImportFacts {
+  return {
+    kind: "import",
+    import_id: importId,
+    stage: st.state,
+    progress: st.progress,
+    started_at: st.started_at,
+    finished_at: st.finished_at,
+    error: st.error,
+  };
 }
 
 /** A background run's state, for people. */
@@ -429,16 +445,19 @@ type ApplyArgs = { dry_run?: boolean; background?: boolean; publish?: boolean; c
  */
 async function applyInBackground(runner: ImportJobStore, importId: string, args: ApplyArgs, ctx: ToolContext): Promise<ToolResult | null> {
   const current = await runner.status!(importId);
-  if (current?.state === "running") return text(backgroundStatusText(importId, current));
+  if (current?.state === "running") return withFacts(text(backgroundStatusText(importId, current)), runFacts(importId, current));
   if (args.background === false) return null;
   const publish = args.publish !== false;
   if (publish && args.confirm !== true) {
-    return text(
-      [
-        "Nothing has been done. A background import may publish articles on the customer's live site with their original dates, so it needs confirm: true, which you pass only after the user has agreed.",
-        `If they agree, call import_content ${JSON.stringify({ import_id: importId, dry_run: false, confirm: true })}.`,
-        `To import everything as drafts instead, with nothing made public: import_content ${JSON.stringify({ import_id: importId, dry_run: false, publish: false })}.`,
-      ].join("\n"),
+    return withFacts(
+      text(
+        [
+          "Nothing has been done. A background import may publish articles on the customer's live site with their original dates, so it needs confirm: true, which you pass only after the user has agreed.",
+          `If they agree, call import_content ${JSON.stringify({ import_id: importId, dry_run: false, confirm: true })}.`,
+          `To import everything as drafts instead, with nothing made public: import_content ${JSON.stringify({ import_id: importId, dry_run: false, publish: false })}.`,
+        ].join("\n"),
+      ),
+      { kind: "import", import_id: importId, stage: "confirm" },
     );
   }
   const st = await runner.startBackground!(importId, {
@@ -448,12 +467,15 @@ async function applyInBackground(runner: ImportJobStore, importId: string, args:
     rehost_images: args.rehost_images !== false,
     retry_failed: args.retry_failed === true,
   });
-  return text(
-    [
-      `Started import ${importId} in the background on Writavo's server. It runs until every article is done, at the fastest pace the API's rate limits allow, with nobody connected; this conversation can end.`,
-      "",
-      backgroundStatusText(importId, st),
-    ].join("\n"),
+  return withFacts(
+    text(
+      [
+        `Started import ${importId} in the background on Writavo's server. It runs until every article is done, at the fastest pace the API's rate limits allow, with nobody connected; this conversation can end.`,
+        "",
+        backgroundStatusText(importId, st),
+      ].join("\n"),
+    ),
+    runFacts(importId, st),
   );
 }
 
@@ -508,7 +530,7 @@ export async function handleImportContent(
     if (!IMPORT_ID_RE.test(id)) return toolError(NO_SUCH_IMPORT(id.slice(0, 40)));
     try {
       const st = args.cancel === true ? await runner.cancel!(id) : await runner.status!(id);
-      return st ? text(backgroundStatusText(id, st)) : toolError(NO_SUCH_IMPORT(id));
+      return st ? withFacts(text(backgroundStatusText(id, st)), runFacts(id, st)) : toolError(NO_SUCH_IMPORT(id));
     } catch (err) {
       return toolError(`import_content could not reach its import storage: ${err instanceof Error ? err.message : String(err)}. Try again in a moment.`);
     }
@@ -564,7 +586,9 @@ export async function handleImportContent(
         retryFailed: args.retry_failed === true,
         ...(Number.isInteger(args.batch_size) ? { batchSize: Math.min(100, Math.max(1, args.batch_size as number)) } : {}),
       });
-      return out.isError ? toolError(out.text) : text(out.text);
+      if (out.isError) return toolError(out.text);
+      // The store's dry run says what the Import view draws; the text is the answer either way.
+      return out.facts ? withFacts(text(out.text), out.facts) : text(out.text);
     } catch (err) {
       return toolError(`import_content could not reach its import storage: ${err instanceof Error ? err.message : String(err)}. Try again in a moment.`);
     }

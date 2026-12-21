@@ -6,7 +6,8 @@ User-Agent only; an app it cannot tell gets exactly the surface of every other a
 
 | | Every other app | Claude | ChatGPT | ChatGPT, direct-actions switch on |
 |---|---|---|---|---|
-| Tools listed | 54 | 53 | 53 | 70 |
+| Tools a model is offered | 54 | 53 | 53 | 70 |
+| Screen-only tools (MCP Apps visibility app; listed to the in-chat screen, never the model) | 3 | 3 | 3 | 3 |
 | Actions search can return | 193 | 188 | 184 | 20 (as tools) |
 | Instructions (characters) | 5992 | 5969 | 5975 | 6011 |
 
@@ -15,6 +16,9 @@ User-Agent only; an app it cannot tell gets exactly the surface of every other a
 | Tool | Every other app | Claude | ChatGPT | ChatGPT, direct-actions switch on |
 |---|---|---|---|---|
 | `cancel_article_schedule` | listed | listed, destructive | listed, destructive | listed, destructive |
+| `card_approval` | screen only | screen only | screen only | screen only |
+| `card_page` | screen only | screen only | screen only | screen only |
+| `card_preview_link` | screen only | screen only | screen only | screen only |
 | `create_article` | listed | listed | listed | listed |
 | `create_author` | listed | listed | listed | listed |
 | `create_category` | listed | listed | listed | listed |

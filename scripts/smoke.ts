@@ -141,7 +141,7 @@ async function main(): Promise<void> {
   const stub = new StubApi();
   const baseUrl = await stub.listen();
 
-  const { createWritavoMcpServer, toolContext, CORE_LOCAL_TOOL_NAMES, VERSION, redact } = await import("../src/core/index.js");
+  const { createWritavoMcpServer, toolContext, CORE_LOCAL_TOOL_NAMES, CARD_TOOL_NAMES, VERSION, redact } = await import("../src/core/index.js");
   const { OPERATIONS, REFUSALS } = await import("../src/generated/operations.js");
   const { ERROR_CATALOG } = await import("../src/generated/errors.js");
   const { REFERENCE_SECTIONS } = await import("../src/generated/reference.js");
@@ -282,8 +282,8 @@ async function main(): Promise<void> {
     const tools = (await client.listTools()).tools;
     check(
       `the tool list loads: ${tools.length} tools`,
-      tools.length === OPERATIONS.length + CORE_LOCAL_TOOL_NAMES.length,
-      `expected ${OPERATIONS.length + CORE_LOCAL_TOOL_NAMES.length} (${OPERATIONS.length} generated plus ${CORE_LOCAL_TOOL_NAMES.join(", ")}), got ${tools.length}`,
+      tools.length === OPERATIONS.length + CORE_LOCAL_TOOL_NAMES.length + CARD_TOOL_NAMES.length,
+      `expected ${OPERATIONS.length + CORE_LOCAL_TOOL_NAMES.length + CARD_TOOL_NAMES.length} (${OPERATIONS.length} generated plus ${CORE_LOCAL_TOOL_NAMES.join(", ")}, plus the screen-only ${CARD_TOOL_NAMES.join(", ")}), got ${tools.length}`,
     );
     check(
       "every hand-written tool is listed",
@@ -2494,10 +2494,10 @@ async function main(): Promise<void> {
   await Promise.all([remote.connect(serverSide), client.connect(clientSide)]);
   const remoteTools = (await client.listTools()).tools;
   check(
-    `the core lists ${remoteTools.length} tools: every generated one plus ${CORE_LOCAL_TOOL_NAMES.join(", ")}`,
-    remoteTools.length === OPERATIONS.length + CORE_LOCAL_TOOL_NAMES.length &&
+    `the core lists ${remoteTools.length} tools: every generated one plus ${CORE_LOCAL_TOOL_NAMES.join(", ")}, and the screen-only ${CARD_TOOL_NAMES.join(", ")}`,
+    remoteTools.length === OPERATIONS.length + CORE_LOCAL_TOOL_NAMES.length + CARD_TOOL_NAMES.length &&
       CORE_LOCAL_TOOL_NAMES.every((n) => remoteTools.some((t) => t.name === n)),
-    `${remoteTools.length} vs ${OPERATIONS.length} + ${CORE_LOCAL_TOOL_NAMES.length}`,
+    `${remoteTools.length} vs ${OPERATIONS.length} + ${CORE_LOCAL_TOOL_NAMES.length} + ${CARD_TOOL_NAMES.length}`,
   );
   check(
     "the hosted server has no login, login_status or logout",
@@ -2583,11 +2583,20 @@ async function main(): Promise<void> {
     ],
   };
   stub.reset();
-  const inlineDry = JSON.stringify((await client.callTool({ name: "import_content", arguments: { data: inlineDoc } })).content);
+  const inlineDryResult = (await client.callTool({ name: "import_content", arguments: { data: inlineDoc } })) as { content: unknown; structuredContent?: Record<string, any> };
+  const inlineDry = JSON.stringify(inlineDryResult.content);
   check(
     "an inline dry run reports what it would do and writes nothing",
     inlineDry.includes("Dry run of the inline document") && inlineDry.includes("- create: 2") && writes().length === 0,
     inlineDry.slice(0, 300),
+  );
+  // AI-apps Phase 3b: the same report as data for the in-chat Import view (src/core/screen-facts.ts).
+  const report = inlineDryResult.structuredContent?.report;
+  check(
+    "the dry run also gives the Import view its counts (view import, stage dry_run, create 2, nothing to publish, ready)",
+    inlineDryResult.structuredContent?.view === "import" && inlineDryResult.structuredContent?.stage === "dry_run" && report?.articles === 2 && report?.create === 2 &&
+      report?.drafts === 2 && report?.to_publish === 0 && report?.problems === 0 && report?.ready === true && report?.needs_confirm === false,
+    JSON.stringify(inlineDryResult.structuredContent ?? null).slice(0, 300),
   );
   stub.reset();
   const inlineApply = JSON.stringify((await client.callTool({ name: "import_content", arguments: { data: JSON.stringify(inlineDoc), dry_run: false } })).content);
@@ -3319,7 +3328,7 @@ async function main(): Promise<void> {
     const read2 = listed2.find((t) => t.name === "read_writavo_action");
     check(
       `the hosted core lists ${listed2.length} tools (43 expected here), including all three action tools`,
-      listed2.length === OPERATIONS.length + CORE_LOCAL_TOOL_NAMES.length && Boolean(search2 && run2 && read2),
+      listed2.length === OPERATIONS.length + CORE_LOCAL_TOOL_NAMES.length + CARD_TOOL_NAMES.length && Boolean(search2 && run2 && read2),
     );
     check(
       "read_writavo_action is read-only, not destructive and idempotent, and takes no approval_id or confirm",
@@ -3490,11 +3499,12 @@ async function main(): Promise<void> {
 
     // The live description the discovery documents and the docs generator are built from.
     const live = await describeServer();
+    const modelTools = tools.filter((t) => !(CARD_TOOL_NAMES as readonly string[]).includes(t.name));
     check(
-      `describeServer() reads the same ${tools.length} tools a client lists, with the identity and instructions`,
-      live.tools.length === tools.length && live.tools.every((t, i) => t.name === tools[i]!.name) &&
+      `describeServer() reads the same tools a client lists, less the screen-only ones (${live.tools.length}), with the identity and instructions`,
+      live.tools.length === modelTools.length && live.tools.every((t, i) => t.name === modelTools[i]!.name) &&
         live.serverInfo.title === "Writavo" && live.instructions.length > 0 && live.resources.length > 0 && live.prompts.length > 0,
-      `${live.tools.length} vs ${tools.length}`,
+      `${live.tools.length} vs ${modelTools.length}`,
     );
     const discoverySource = readFileSync(join(PACKAGE_ROOT, "src", "core", "discovery.ts"), "utf8");
     check(

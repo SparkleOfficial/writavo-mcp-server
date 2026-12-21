@@ -4,6 +4,7 @@ import { SCOPE_SCREEN } from "./generated/scopes.js";
 import { AGENTS_URL, KEYS_URL } from "./core/constants.js";
 import { redact } from "./core/redact.js";
 import { UPGRADE_SUFFIX } from "./core/host-surface.js";
+import { withFacts } from "./core/screen-facts.js";
 
 export interface ToolResult {
   content: { type: "text"; text: string }[];
@@ -126,16 +127,26 @@ export function approvalNeeded(tool: string, err: WritavoApiError): ToolResult {
   const lead = pending
     ? `Nothing has been done yet. ${tool} is still waiting for a person to approve it in the Writavo dashboard.`
     : `Nothing has been done yet. ${tool} needs a person to approve it in the Writavo dashboard before it runs. Writavo asks a person before an AI assistant does this kind of action.`;
+  // The Approval view's facts (src/core/screen-facts.ts): not part of the answer any app reads.
+  const facts = {
+    kind: "approval" as const,
+    tool,
+    pending,
+    approval: approval ? { id: approval.id, url: approval.url, expires_at: approval.expires_at ?? null } : null,
+  };
   if (!approval) {
-    return text(
-      [
-        lead,
-        "",
-        `Ask the user to open ${AGENTS_URL}, find the pending approval under AI agents, and approve it. Then call ${tool} again with exactly the same arguments.`,
-      ].join("\n"),
+    return withFacts(
+      text(
+        [
+          lead,
+          "",
+          `Ask the user to open ${AGENTS_URL}, find the pending approval under AI agents, and approve it. Then call ${tool} again with exactly the same arguments.`,
+        ].join("\n"),
+      ),
+      facts,
     );
   }
-  return text(
+  return withFacts(text(
     [
       lead,
       "",
@@ -148,7 +159,7 @@ export function approvalNeeded(tool: string, err: WritavoApiError): ToolResult {
       // back and say "done".
       `Show the user the link, then call wait_for_approval with approval_id: "${approval.id}". It returns as soon as they decide. When it says approved, call ${tool} again with exactly the same arguments plus approval_id: "${approval.id}". It can be used once, for this exact request. If they deny it, do not retry.`,
     ].join("\n"),
-  );
+  ), facts);
 }
 
 /**

@@ -22,6 +22,7 @@ export { serverInfo, SERVER_NAME, SERVER_TITLE, SERVER_DESCRIPTION, SERVER_ICONS
 export type { ServerIcon } from "./identity.js";
 export {
   describeServer,
+  isScreenOnly,
   HOSTED_PROTOCOL_VERSIONS,
   SDK_PROTOCOL_VERSION,
   STATELESS_PROTOCOL_VERSION,
@@ -32,6 +33,8 @@ export type { CoreOptions } from "./server.js";
 export type { ToolContext } from "./context.js";
 export type { ConnectionSite, SiteAccess, SiteRouter } from "./sites.js";
 export { redact } from "./redact.js";
+export { SCREEN_FACTS, factsOf, withFacts } from "./screen-facts.js";
+export type { ScreenFacts, ImportFacts, ImportReportFacts } from "./screen-facts.js";
 export { friendlyClientName, FALLBACK_CLIENT_NAME } from "./client-name.js";
 export { VERSION } from "./version.js";
 export { DEFAULT_API_BASE, REMOTE_MCP_URL } from "./constants.js";
@@ -67,6 +70,10 @@ export {
   isExactOrigin,
   hasScreen,
   screenCsp,
+  screenOnlyToolMeta,
+  cardKeyOf,
+  LIBRARY_ENTRYPOINTS,
 } from "../apps/screens.js";
+export { CARD_TOOL_NAMES, CARD_TOOL_REFUSALS } from "../apps/card-tools.js";
 export type { ScreenView, ScreenCsp, CardMeta } from "../apps/screens.js";
 export { SCREEN_VERSION } from "../apps/screen-version.js";

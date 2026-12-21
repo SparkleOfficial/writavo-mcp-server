@@ -103,6 +103,8 @@ export interface StoredRunResult {
   text: string;
   isError: boolean;
   importStatus?: import("./engine.js").ImportRunStatus;
+  /** A dry run's summary for the Import view (src/core/screen-facts.ts), when the run gave one. */
+  facts?: import("../core/screen-facts.js").ImportFacts;
 }
 
 /** What a background run applies: the same switches as a foreground apply. */

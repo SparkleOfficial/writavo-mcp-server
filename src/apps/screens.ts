@@ -1,6 +1,6 @@
 /**
- * IN-CHAT SCREENS (MCP Apps, AI-apps plan Phase 3a): the one screen document this server offers, the
- * tools that open it, and what each result carries for it.
+ * IN-CHAT SCREENS (MCP Apps, AI-apps plan Phases 3a and 3b): the one screen document this server
+ * offers, the tools that open it, the screen-only tools it calls, and what each result carries for it.
  *
  * Spec used: MCP Apps 2026-01-26 (Stable), extension id io.modelcontextprotocol/ui, read 21 Dec 2026 at
  * https://github.com/modelcontextprotocol/ext-apps/blob/main/specification/2026-01-26/apps.mdx; the
@@ -25,6 +25,7 @@ import { SCREEN_HTML } from "./generated.js";
 import { SCREEN_VERSION } from "./screen-version.js";
 import { DASHBOARD_URL } from "../core/constants.js";
 import type { ToolResult } from "../errors.js";
+import { factsOf } from "../core/screen-facts.js";
 
 /** The MCP Apps resource MIME type (spec 2026-01-26: resources/read MUST return exactly this). */
 export const MCP_APP_MIME_TYPE = "text/html;profile=mcp-app";
@@ -44,14 +45,28 @@ export const OPENAI_WIDGET_DOMAIN = "https://mcp.writavo.com";
  */
 export const CLAUDE_FONT_ORIGIN = "https://assets.claude.ai";
 
-export type ScreenView = "article" | "library";
+/**
+ * The views. "approval" is never a tool's own view: any screen tool whose call is parked for a
+ * person's approval draws it instead of its own (withScreen below).
+ */
+export type ScreenView = "article" | "library" | "publish" | "pipeline" | "approval" | "media" | "import";
 
 /** The tools that open a screen, and the view each opens. */
-export const SCREEN_TOOLS: Readonly<Record<string, ScreenView>> = Object.freeze({
+export const SCREEN_TOOLS: Readonly<Record<string, Exclude<ScreenView, "approval">>> = Object.freeze({
   list_articles: "library",
   get_article: "article",
   create_article: "article",
   update_article: "article",
+  // 3b
+  publish_article: "publish",
+  schedule_article: "publish",
+  unpublish_article: "publish",
+  cancel_article_schedule: "publish",
+  trigger_pipeline_run: "pipeline",
+  get_pipeline_status: "pipeline",
+  list_media: "media",
+  upload_media: "media",
+  import_content: "import",
 });
 
 export const SCREEN_TOOL_NAMES: readonly string[] = Object.keys(SCREEN_TOOLS);
@@ -62,7 +77,24 @@ const INVOCATION: Readonly<Record<string, readonly [string, string]>> = {
   get_article: ["Opening the article", "Article opened"],
   create_article: ["Saving the draft", "Draft saved"],
   update_article: ["Saving the article", "Article saved"],
+  publish_article: ["Publishing the article", "Publishing answered"],
+  schedule_article: ["Scheduling the article", "Scheduling answered"],
+  unpublish_article: ["Taking the article down", "Unpublishing answered"],
+  cancel_article_schedule: ["Cancelling the schedule", "Schedule cancelled"],
+  trigger_pipeline_run: ["Asking for an article run", "Run request answered"],
+  get_pipeline_status: ["Checking the run", "Run checked"],
+  list_media: ["Loading images", "Images loaded"],
+  upload_media: ["Uploading the image", "Upload answered"],
+  import_content: ["Working on the import", "Import answered"],
 };
+
+/**
+ * ChatGPT's entrypoints (the openai/ui extension, github.com/openai/mcp-extensions): where a person
+ * can open a screen without asking the assistant. The Library opens from the ChatGPT sidebar
+ * (global, full screen) and as a tab in the conversation's side panel (thread); both call
+ * list_articles with no arguments, which the Library handles. Other apps ignore the key.
+ */
+export const LIBRARY_ENTRYPOINTS = Object.freeze({ entrypoints: Object.freeze([Object.freeze({ type: "global" }), Object.freeze({ type: "thread" })]) });
 
 /** Whether a screen was built into this package. Without one, no tool links to a screen and nothing is listed. */
 export function hasScreen(): boolean {
@@ -79,9 +111,43 @@ export function screenToolMeta(tool: string): Record<string, unknown> | undefine
     "openai/outputTemplate": SCREEN_URI,
     "openai/toolInvocation/invoking": invoking,
     "openai/toolInvocation/invoked": invoked,
-    // The screen calls list_articles and get_article itself (filters, pages, opening a row).
+    // The screen calls tools itself (pages, opening a row, a run's progress, an upload).
+    "openai/widgetAccessible": true,
+    ...(tool === "list_articles" ? { "openai/ui": LIBRARY_ENTRYPOINTS } : {}),
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Screen-only tools (src/apps/card-tools.ts)
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * The _meta of a tool only the screen calls. MCP Apps visibility ["app"]: the host lists it to the
+ * screen and never to the model ("openai/visibility": "private" is OpenAI's older key for the
+ * same). A model that calls one anyway is refused (card-tools.ts): the call has to carry the card
+ * key, which only the screen holds.
+ */
+export function screenOnlyToolMeta(): Record<string, unknown> | undefined {
+  if (!hasScreen()) return undefined;
+  return {
+    ui: { resourceUri: SCREEN_URI, visibility: ["app"] },
+    "openai/visibility": "private",
     "openai/widgetAccessible": true,
   };
+}
+
+/**
+ * The card key: what lets a screen-only tool tell the card from the model. It is derived from the
+ * connection's own API key (which neither the model nor the person's chat ever sees) and handed to
+ * the card in a screen tool's result _meta (which hosts give the screen and not the model). A call
+ * without it, or with another connection's, is refused. Hex SHA-256 of a fixed label and the key,
+ * first 32 characters: it reveals nothing about the key and changes when the key does.
+ */
+export async function cardKeyOf(apiKey: string | null | undefined): Promise<string | null> {
+  if (!apiKey) return null;
+  const bytes = new TextEncoder().encode(`writavo-card-key-v1:${apiKey}`);
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  return Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("").slice(0, 32);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -166,7 +232,7 @@ export function readScreen(uri: string, host: string | null, mediaOrigins: reado
 
 export const SCREEN_TITLE = "Writavo";
 export const SCREEN_DESCRIPTION =
-  "A Site's articles in the chat: the article card (status, image, excerpt and search fields) and the article list with filters, search and pages.";
+  "A Site's content in the chat: articles and the article list, publishing and scheduling, article runs, approvals, the image library and imports.";
 
 // ---------------------------------------------------------------------------------------------
 // Results
@@ -180,6 +246,21 @@ export interface CardMeta {
   dashboard_url: string;
   /** The origins the card may load images from: the same list as the CSP, so it never asks for a blocked one. */
   media_origins: string[];
+  /** What the screen-only tools ask for (cardKeyOf). Null without a key: the card then uses the ordinary tools. */
+  card_key: string | null;
+}
+
+/** Whether a result holds what a view draws. */
+function holds(view: ScreenView, s: Record<string, unknown>): boolean {
+  switch (view) {
+    case "library":
+    case "media":
+      return Array.isArray(s.items);
+    case "pipeline":
+      return typeof s.id === "string" && s.id.length > 0 && typeof s.status === "string";
+    default:
+      return typeof s.id === "string" && s.id.length > 0;
+  }
 }
 
 /**
@@ -188,15 +269,35 @@ export interface CardMeta {
  * other field are untouched. A result that is not for a view (an error, a confirmation question)
  * carries no view, and the card shows a short notice instead.
  */
-export function withScreen(tool: string, result: ToolResult, mediaOrigins: readonly string[]): ToolResult {
+export function withScreen(tool: string, result: ToolResult, mediaOrigins: readonly string[], cardKey: string | null = null): ToolResult {
   const view = Object.hasOwn(SCREEN_TOOLS, tool) ? SCREEN_TOOLS[tool] : undefined;
   if (!view || !hasScreen()) return result;
-  const card: CardMeta = { dashboard_url: DASHBOARD_URL, media_origins: exactOrigins(mediaOrigins) };
+  const card: CardMeta = { dashboard_url: DASHBOARD_URL, media_origins: exactOrigins(mediaOrigins), card_key: cardKey };
   const meta = { ...((result._meta as Record<string, unknown> | undefined) ?? {}), [CARD_META_KEY]: card };
+  const out = { ...result, _meta: meta };
+  if (result.isError) return out;
+
+  // An answer written for the model alone (an approval to ask for, a yes to get, an import's
+  // state, an upload) brings its facts (src/core/screen-facts.ts); the text is untouched.
+  const facts = factsOf(result);
+  if (facts?.kind === "approval") {
+    return { ...out, structuredContent: { view: "approval", tool: facts.tool, pending: facts.pending, approval: facts.approval } };
+  }
+  if (facts?.kind === "confirm") {
+    return { ...out, structuredContent: { view, state: "confirm", tool: facts.tool, target_id: facts.target_id, consequence: facts.consequence } };
+  }
+  if (facts?.kind === "import" && view === "import") {
+    const { kind, ...rest } = facts;
+    void kind;
+    return { ...out, structuredContent: { view, ...rest } };
+  }
+  if (facts?.kind === "uploaded" && view === "media") {
+    return { ...out, structuredContent: { view, uploaded: facts.asset } };
+  }
+
   const structured = result.structuredContent as Record<string, unknown> | undefined;
-  const holdsView =
-    !result.isError &&
-    !!structured &&
-    (view === "library" ? Array.isArray(structured.items) : typeof structured.id === "string" && structured.id.length > 0);
-  return holdsView ? { ...result, structuredContent: { ...structured, view }, _meta: meta } : { ...result, _meta: meta };
+  if (!structured || !holds(view, structured)) return out;
+  // The Publish view says what was done (published, scheduled, taken down, schedule cancelled),
+  // which the article alone does not tell: its tool does.
+  return { ...out, structuredContent: { ...structured, view, ...(view === "publish" ? { opened_by: tool } : {}) } };
 }

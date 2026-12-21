@@ -3,6 +3,7 @@ import { WritavoApiError } from "../api/client.js";
 import { MediaError, fetchImage, uploadImage } from "../api/media.js";
 import { newApiStats, type ApiStats, type ToolContext } from "../core/context.js";
 import { formatApiError, text, toolError, type ToolResult } from "../errors.js";
+import { withFacts, type ImportFacts } from "../core/screen-facts.js";
 import { SCOPE_SCREEN } from "../generated/scopes.js";
 import { howtoSteps, type CostEntry, type ImportArticle, type ImportComment, type ImportAuthor, type ImportEntry, type ImportEnvelope, type ImportTerm } from "./format.js";
 import { articleImages, htmlImageCount, isHttps, rewriteMarkdownImages } from "./images.js";
@@ -714,6 +715,34 @@ async function dryRun(opts: ImportOptions, ctx: Loaded): Promise<ToolResult> {
   }
 
   const topLevel = ctx.envelopeErrors;
+  // The Import view's summary of this report (src/core/screen-facts.ts). The text stays the answer.
+  const reportFacts: ImportFacts = {
+    kind: "import",
+    import_id: typeof ctx.source.reference?.import_id === "string" ? ctx.source.reference.import_id : null,
+    stage: "dry_run",
+    report: {
+      site: site.name ?? null,
+      articles: ctx.items.length,
+      published,
+      scheduled,
+      drafts: Math.max(0, valid.length - published - scheduled),
+      create: counts.create,
+      update: counts.update,
+      done_before: counts.done,
+      blocked: counts.blocked,
+      to_publish: opts.publish ? counts.publish : 0,
+      to_schedule: opts.publish ? counts.schedule : 0,
+      categories_to_create: categoriesToCreate.length,
+      tags_to_create: tagsToCreate.length,
+      authors_to_create: authorsToCreate.length,
+      images_to_copy: opts.rehostImages ? toCopy.size : 0,
+      problems: topLevel.length + invalid.length,
+      warnings: warnings.length,
+      ready: topLevel.length === 0 && (pending.length > 0 || otherWork.length > 0),
+      needs_confirm: topLevel.length === 0 && opts.publish && pending.some((p) => lifecycleOf(p.article, opts) !== null),
+      publish: opts.publish,
+    },
+  };
   if (topLevel.length > 0) {
     lines.push(
       "",
@@ -735,7 +764,7 @@ async function dryRun(opts: ImportOptions, ctx: Loaded): Promise<ToolResult> {
         ? [`This import is stored as ${JSON.stringify(ctx.source.reference)}: send the corrected entries as data with that import_id (an entry with the same ref, slug or external_id replaces the stored one), or start a new import with the corrected document.`]
         : []),
     );
-    return text(lines.join("\n"));
+    return withFacts(text(lines.join("\n")), reportFacts);
   }
   if (pending.length === 0) {
     if (invalid.length > 0) {
@@ -773,7 +802,7 @@ async function dryRun(opts: ImportOptions, ctx: Loaded): Promise<ToolResult> {
         : "If a call stops before the end, it lists the articles still to do; send only those in the next call.",
     );
   }
-  return text(lines.join("\n"));
+  return withFacts(text(lines.join("\n")), reportFacts);
 }
 
 /**

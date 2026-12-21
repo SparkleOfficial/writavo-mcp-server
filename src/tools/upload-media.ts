@@ -11,6 +11,7 @@ import {
 } from "../api/media.js";
 import { forTool, hasKey, keyKindOf, type ToolContext } from "../core/context.js";
 import { formatApiError, publishableKeyRefusal, text, toolError, type ToolResult } from "../errors.js";
+import { withFacts } from "../core/screen-facts.js";
 import type { ToolArgs } from "./call.js";
 
 /**
@@ -141,12 +142,16 @@ export async function handleUploadMedia(ctx: ToolContext, rawArgs: ToolArgs): Pr
       altText: args.alt_text,
       bucket: args.bucket as "blog-images" | "author-avatars" | undefined,
     });
-    return text(
-      [
-        `Uploaded ${fileName} (${bytes.byteLength} bytes) and registered it in the media library.`,
-        "",
-        JSON.stringify(asset, null, 2),
-      ].join("\n"),
+    return withFacts(
+      text(
+        [
+          `Uploaded ${fileName} (${bytes.byteLength} bytes) and registered it in the media library.`,
+          "",
+          JSON.stringify(asset, null, 2),
+        ].join("\n"),
+      ),
+      // The Media view's new tile (src/core/screen-facts.ts); the text above is unchanged.
+      { kind: "uploaded", asset: asset as unknown as Record<string, unknown> },
     );
   } catch (err) {
     if (err instanceof MediaError) return toolError(`upload_media failed: ${err.message}`);

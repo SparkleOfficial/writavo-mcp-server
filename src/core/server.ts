@@ -66,11 +66,15 @@ import {
   SCREEN_DESCRIPTION,
   SCREEN_TITLE,
   SCREEN_URI,
+  cardKeyOf,
   hasScreen,
   readScreen,
+  screenOnlyToolMeta,
   screenToolMeta,
   withScreen,
 } from "../apps/screens.js";
+import { CARD_TOOLS, CARD_TOOL_NAMES, handleCardTool } from "../apps/card-tools.js";
+import { screensOf } from "./hosts.js";
 
 /**
  * THE ONE SET OF TOOLS (MCP-2 item 5), mounted by the hosted Worker at mcp.writavo.com, the only
@@ -299,6 +303,12 @@ export function createWritavoMcpServer(opts: CoreOptions): McpServer {
   const shaped: ShapedHost | null = shapedHost(appHostOf(opts.client));
   const flags: HostFlags = opts.hostFlags ?? {};
   const mediaOrigins: readonly string[] = opts.screens?.mediaOrigins ?? [];
+  // The card key (src/apps/screens.ts cardKeyOf), from the connection's own key, worked out once.
+  let cardKeyPromise: Promise<string | null> | null = null;
+  const cardKey = (): Promise<string | null> => (cardKeyPromise ??= cardKeyOf(hasKey(ctx) ? ctx.apiKey() : null).catch(() => null));
+  /** A screen tool's result with what its screen needs (src/apps/screens.ts withScreen). */
+  const screened = async (tool: string, result: ToolResult): Promise<ToolResult> =>
+    hasScreen() ? withScreen(tool, result, mediaOrigins, await cardKey()) : result;
 
   // name, title, version, websiteUrl and icons (src/core/identity.ts): what a directory or a
   // client's connector list shows for this server.
@@ -373,9 +383,9 @@ export function createWritavoMcpServer(opts: CoreOptions): McpServer {
     // their result; their text block is unchanged, so a client without screens reads what it did.
     const screenMeta = screenToolMeta(operation.tool);
     const call = (at: Scoped) => callOperation(at.ctx, operation, at.args, undefined, Boolean(outputSchema || screenMeta));
-    const finish = (result: ToolResult): ToolResult => {
+    const finish = async (result: ToolResult): Promise<ToolResult> => {
       const out = outputSchema ? ensureStructured(result) : result;
-      return screenMeta ? withScreen(operation.tool, out, mediaOrigins) : out;
+      return screenMeta ? screened(operation.tool, out) : out;
     };
     register(
       operation.tool,
@@ -391,15 +401,17 @@ export function createWritavoMcpServer(opts: CoreOptions): McpServer {
     );
   }
 
+  const uploadScreen = screenToolMeta(UPLOAD_MEDIA.name);
   register(
     UPLOAD_MEDIA.name,
     {
       title: "Upload an image",
       description: UPLOAD_MEDIA.description,
       inputSchema: withSite(UPLOAD_MEDIA.inputSchema),
+      ...(uploadScreen ? { _meta: uploadScreen } : {}),
       annotations: { title: "Upload an image", readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     },
-    onSite((at) => handleUploadMedia(at.ctx, at.args)),
+    onSite(async (at) => screened(UPLOAD_MEDIA.name, await handleUploadMedia(at.ctx, at.args))),
   );
 
   register(
@@ -431,16 +443,20 @@ export function createWritavoMcpServer(opts: CoreOptions): McpServer {
   );
 
   const importTool = importContentTool(opts.importJobs ?? null);
+  const importScreen = screenToolMeta(importTool.name);
   register(
     importTool.name,
     {
       title: "Import a blog",
       description: importTool.description,
       inputSchema: withSite(importTool.inputSchema),
+      ...(importScreen ? { _meta: importScreen } : {}),
       // Idempotent by external_id; it never deletes or unpublishes, so not destructive.
       annotations: { title: "Import a blog", readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },
-    onSite((at) => handleImportContent(at.ctx, at.args, at.importJobs, opts.importBudget, { commandless: shaped !== null })),
+    onSite(async (at) =>
+      screened(importTool.name, await handleImportContent(at.ctx, at.args, at.importJobs, opts.importBudget, { commandless: shaped !== null })),
+    ),
   );
 
   // 0146: waits for a person to decide an approval, so the assistant carries on by itself.
@@ -547,6 +563,20 @@ export function createWritavoMcpServer(opts: CoreOptions): McpServer {
     },
     refusingHidden(onSite((at) => handleRunAction(at.ctx, at.args))),
   );
+
+  // --- Screen-only tools (src/apps/card-tools.ts, AI-apps plan Phase 3b) ---
+  // Called by the in-chat screen, never by the model: listed with visibility ["app"], and refused
+  // with a plain sentence when a call does not carry the card key. Not registered without a screen.
+  const cardMeta = screenOnlyToolMeta();
+  if (cardMeta) {
+    for (const def of CARD_TOOLS) {
+      register(
+        def.name,
+        { title: def.title, description: def.description, inputSchema: withSite(def.inputSchema), _meta: cardMeta, annotations: def.annotations },
+        onSite(async (at) => handleCardTool(def.name, at.ctx, at.args, await cardKey())),
+      );
+    }
+  }
 
   // --- Resources ---------------------------------------------------------
   // The reference as this app reads it: without the tools and actions it is not offered.
@@ -660,10 +690,12 @@ export function createWritavoMcpServer(opts: CoreOptions): McpServer {
     },
   );
 
-  if (shaped) {
-    const hidden = hiddenTools(shaped, flags);
-    if (hidden.size > 0) hideFromList(server, hidden);
-  }
+  // Left out of tools/list: what this app may not use, and the screen-only tools when the request
+  // says outright that it draws no screens (a request that says nothing keeps them listed, so a
+  // host that draws screens can call them; it hides them from its model by their visibility).
+  const hidden = new Set<string>(shaped ? hiddenTools(shaped, flags) : []);
+  if (cardMeta && screensOf(opts.client?.capabilities) === "no") for (const name of CARD_TOOL_NAMES) hidden.add(name);
+  if (hidden.size > 0) hideFromList(server, hidden);
 
   return server;
 }

@@ -353,7 +353,17 @@
         "openai/outputTemplate": "ui://writavo/app-<SCREEN_VERSION>",
         "openai/toolInvocation/invoking": "Loading articles",
         "openai/toolInvocation/invoked": "Articles loaded",
-        "openai/widgetAccessible": true
+        "openai/widgetAccessible": true,
+        "openai/ui": {
+          "entrypoints": [
+            {
+              "type": "global"
+            },
+            {
+              "type": "thread"
+            }
+          ]
+        }
       }
     },
     {
@@ -1115,6 +1125,15 @@
       },
       "execution": {
         "taskSupport": "forbidden"
+      },
+      "_meta": {
+        "ui": {
+          "resourceUri": "ui://writavo/app-<SCREEN_VERSION>"
+        },
+        "openai/outputTemplate": "ui://writavo/app-<SCREEN_VERSION>",
+        "openai/toolInvocation/invoking": "Publishing the article",
+        "openai/toolInvocation/invoked": "Publishing answered",
+        "openai/widgetAccessible": true
       }
     },
     {
@@ -1158,6 +1177,15 @@
       },
       "execution": {
         "taskSupport": "forbidden"
+      },
+      "_meta": {
+        "ui": {
+          "resourceUri": "ui://writavo/app-<SCREEN_VERSION>"
+        },
+        "openai/outputTemplate": "ui://writavo/app-<SCREEN_VERSION>",
+        "openai/toolInvocation/invoking": "Taking the article down",
+        "openai/toolInvocation/invoked": "Unpublishing answered",
+        "openai/widgetAccessible": true
       }
     },
     {
@@ -1201,6 +1229,15 @@
       },
       "execution": {
         "taskSupport": "forbidden"
+      },
+      "_meta": {
+        "ui": {
+          "resourceUri": "ui://writavo/app-<SCREEN_VERSION>"
+        },
+        "openai/outputTemplate": "ui://writavo/app-<SCREEN_VERSION>",
+        "openai/toolInvocation/invoking": "Scheduling the article",
+        "openai/toolInvocation/invoked": "Scheduling answered",
+        "openai/widgetAccessible": true
       }
     },
     {
@@ -1235,6 +1272,15 @@
       },
       "execution": {
         "taskSupport": "forbidden"
+      },
+      "_meta": {
+        "ui": {
+          "resourceUri": "ui://writavo/app-<SCREEN_VERSION>"
+        },
+        "openai/outputTemplate": "ui://writavo/app-<SCREEN_VERSION>",
+        "openai/toolInvocation/invoking": "Cancelling the schedule",
+        "openai/toolInvocation/invoked": "Schedule cancelled",
+        "openai/widgetAccessible": true
       }
     },
     {
@@ -2031,6 +2077,15 @@
       },
       "execution": {
         "taskSupport": "forbidden"
+      },
+      "_meta": {
+        "ui": {
+          "resourceUri": "ui://writavo/app-<SCREEN_VERSION>"
+        },
+        "openai/outputTemplate": "ui://writavo/app-<SCREEN_VERSION>",
+        "openai/toolInvocation/invoking": "Loading images",
+        "openai/toolInvocation/invoked": "Images loaded",
+        "openai/widgetAccessible": true
       }
     },
     {
@@ -2253,6 +2308,15 @@
       },
       "execution": {
         "taskSupport": "forbidden"
+      },
+      "_meta": {
+        "ui": {
+          "resourceUri": "ui://writavo/app-<SCREEN_VERSION>"
+        },
+        "openai/outputTemplate": "ui://writavo/app-<SCREEN_VERSION>",
+        "openai/toolInvocation/invoking": "Asking for an article run",
+        "openai/toolInvocation/invoked": "Run request answered",
+        "openai/widgetAccessible": true
       }
     },
     {
@@ -2333,6 +2397,15 @@
       },
       "execution": {
         "taskSupport": "forbidden"
+      },
+      "_meta": {
+        "ui": {
+          "resourceUri": "ui://writavo/app-<SCREEN_VERSION>"
+        },
+        "openai/outputTemplate": "ui://writavo/app-<SCREEN_VERSION>",
+        "openai/toolInvocation/invoking": "Checking the run",
+        "openai/toolInvocation/invoked": "Run checked",
+        "openai/widgetAccessible": true
       }
     },
     {
@@ -2928,6 +3001,15 @@
       },
       "execution": {
         "taskSupport": "forbidden"
+      },
+      "_meta": {
+        "ui": {
+          "resourceUri": "ui://writavo/app-<SCREEN_VERSION>"
+        },
+        "openai/outputTemplate": "ui://writavo/app-<SCREEN_VERSION>",
+        "openai/toolInvocation/invoking": "Uploading the image",
+        "openai/toolInvocation/invoked": "Upload answered",
+        "openai/widgetAccessible": true
       }
     },
     {
@@ -3109,6 +3191,15 @@
       },
       "execution": {
         "taskSupport": "forbidden"
+      },
+      "_meta": {
+        "ui": {
+          "resourceUri": "ui://writavo/app-<SCREEN_VERSION>"
+        },
+        "openai/outputTemplate": "ui://writavo/app-<SCREEN_VERSION>",
+        "openai/toolInvocation/invoking": "Working on the import",
+        "openai/toolInvocation/invoked": "Import answered",
+        "openai/widgetAccessible": true
       }
     },
     {
@@ -4038,6 +4129,198 @@
       "execution": {
         "taskSupport": "forbidden"
       }
+    },
+    {
+      "name": "card_page",
+      "title": "Next page in the Writavo card",
+      "description": "Screen-only: the Writavo card in the chat calls this to page through the list it shows (articles or images). Not for the assistant: use list_articles or list_media.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "card_key": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "Screen-only: the card key from the screen's tool result."
+          },
+          "list": {
+            "type": "string",
+            "enum": [
+              "articles",
+              "media"
+            ],
+            "description": "Which list."
+          },
+          "cursor": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "The next_cursor from the previous page."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50,
+            "description": "How many, 1 to 50."
+          },
+          "status": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "draft",
+                "scheduled",
+                "published",
+                "discovered",
+                "scored",
+                "scraped",
+                "generated",
+                "needs_improvement",
+                "needs_images",
+                "queued",
+                "skipped",
+                "rejected",
+                "failed"
+              ]
+            },
+            "maxItems": 13,
+            "description": "Articles only: these statuses."
+          },
+          "q": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "Articles only: words in the title."
+          },
+          "site": {
+            "type": "string",
+            "maxLength": 253,
+            "description": "Only when this connection reaches more than one Site: the Site to act on, as an id, name or domain from list_sites. Leave it out to act on the connection's default Site."
+          }
+        },
+        "required": [
+          "list"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "annotations": {
+        "title": "Next page in the Writavo card",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      },
+      "_meta": {
+        "ui": {
+          "resourceUri": "ui://writavo/app-<SCREEN_VERSION>",
+          "visibility": [
+            "app"
+          ]
+        },
+        "openai/visibility": "private",
+        "openai/widgetAccessible": true
+      }
+    },
+    {
+      "name": "card_preview_link",
+      "title": "Preview link for the Writavo card",
+      "description": "Screen-only: the Writavo card makes a shareable preview link of an unpublished article when the person presses its Preview button, and shows the link to them only. Not for the assistant.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "card_key": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "Screen-only: the card key from the screen's tool result."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The article's id."
+          },
+          "site": {
+            "type": "string",
+            "maxLength": 253,
+            "description": "Only when this connection reaches more than one Site: the Site to act on, as an id, name or domain from list_sites. Leave it out to act on the connection's default Site."
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "annotations": {
+        "title": "Preview link for the Writavo card",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      },
+      "_meta": {
+        "ui": {
+          "resourceUri": "ui://writavo/app-<SCREEN_VERSION>",
+          "visibility": [
+            "app"
+          ]
+        },
+        "openai/visibility": "private",
+        "openai/widgetAccessible": true
+      }
+    },
+    {
+      "name": "card_approval",
+      "title": "Approval state for the Writavo card",
+      "description": "Screen-only: the Writavo card checks whether a person has decided the approval it shows. Not for the assistant: use wait_for_approval.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "card_key": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "Screen-only: the card key from the screen's tool result."
+          },
+          "approval_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The approval's id."
+          },
+          "site": {
+            "type": "string",
+            "maxLength": 253,
+            "description": "Only when this connection reaches more than one Site: the Site to act on, as an id, name or domain from list_sites. Leave it out to act on the connection's default Site."
+          }
+        },
+        "required": [
+          "approval_id"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "annotations": {
+        "title": "Approval state for the Writavo card",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      },
+      "_meta": {
+        "ui": {
+          "resourceUri": "ui://writavo/app-<SCREEN_VERSION>",
+          "visibility": [
+            "app"
+          ]
+        },
+        "openai/visibility": "private",
+        "openai/widgetAccessible": true
+      }
     }
   ],
   "resources": [
@@ -4069,7 +4352,7 @@
       "name": "app",
       "title": "Writavo",
       "uri": "ui://writavo/app-<SCREEN_VERSION>",
-      "description": "A Site's articles in the chat: the article card (status, image, excerpt and search fields) and the article list with filters, search and pages.",
+      "description": "A Site's content in the chat: articles and the article list, publishing and scheduling, article runs, approvals, the image library and imports.",
       "mimeType": "text/html;profile=mcp-app"
     }
   ],

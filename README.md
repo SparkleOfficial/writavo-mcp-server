@@ -222,7 +222,12 @@ generated table of what each app sees is [`HOSTS.md`](HOSTS.md).
 In apps that draw MCP Apps screens (Claude, ChatGPT and others), `list_articles` opens a card with the
 Site's articles (status filters, title search, pages) and `get_article`, `create_article` and
 `update_article` open the article card (status, featured image, excerpt, how it reads in search,
-Open in Writavo). The tools link to one resource, `ui://writavo/app-<version>`
+Open in Writavo). Publishing and scheduling, pipeline runs, approvals, the media library and
+imports open their own cards too: the confirm step with a yes the person presses, the run's
+progress, the approval until it is decided, the image grid with an upload box, and the import's
+dry-run report and progress. Three screen-only tools (`card_page`, `card_preview_link`,
+`card_approval`) serve the cards; they are hidden from the model (MCP Apps visibility `app`) and
+refuse any call that does not come from the card. The tools link to one resource, `ui://writavo/app-<version>`
 (`text/html;profile=mcp-app`), and say which view to draw in `structuredContent.view`. The text block
 of every tool is unchanged, so an app without screens reads what it always did. The card connects
 to nothing itself and may load images only from the exact media origins the host passes in

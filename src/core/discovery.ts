@@ -78,7 +78,9 @@ async function readDescription(): Promise<ServerDescription> {
       instructions: client.getInstructions() ?? "",
       capabilities: client.getServerCapabilities() ?? {},
       protocolVersion: SDK_PROTOCOL_VERSION,
-      tools: tools.tools,
+      // What a model is offered: the screen-only tools (MCP Apps visibility ["app"], src/apps/card-tools.ts)
+      // are the screen's own plumbing, so discovery documents and the docs leave them out.
+      tools: tools.tools.filter((t) => !isScreenOnly(t)),
       resources: resources.resources,
       prompts: prompts.prompts,
     };
@@ -86,4 +88,10 @@ async function readDescription(): Promise<ServerDescription> {
     await client.close().catch(() => undefined);
     await server.close().catch(() => undefined);
   }
+}
+
+/** A tool only an in-chat screen may call (MCP Apps visibility exactly ["app"]). */
+export function isScreenOnly(tool: { _meta?: Record<string, unknown> }): boolean {
+  const visibility = (tool._meta?.ui as { visibility?: unknown } | undefined)?.visibility;
+  return Array.isArray(visibility) && visibility.length === 1 && visibility[0] === "app";
 }

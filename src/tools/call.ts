@@ -3,6 +3,7 @@ import type { McpOperation } from "../generated/operations.js";
 import { forTool, hasKey, keyKindOf, type ToolContext } from "../core/context.js";
 import { formatApiError, publishableKeyRefusal, text, toolError, type ToolResult } from "../errors.js";
 import { structuredOf } from "./output-schemas.js";
+import { withFacts } from "../core/screen-facts.js";
 
 export type ToolArgs = Record<string, unknown>;
 
@@ -57,14 +58,18 @@ function confirmationRequired(operation: McpOperation, args: ToolArgs, via: Call
         : "It costs money. "
       : "";
 
-  return text(
-    [
-      `Nothing has been done. ${via.name}${target} needs the user to confirm first.`,
-      "",
-      `${costs}${consequence}`,
-      "",
-      `Ask the user whether to go ahead. If they agree, call ${via.again} with confirm: true.`,
-    ].join("\n"),
+  return withFacts(
+    text(
+      [
+        `Nothing has been done. ${via.name}${target} needs the user to confirm first.`,
+        "",
+        `${costs}${consequence}`,
+        "",
+        `Ask the user whether to go ahead. If they agree, call ${via.again} with confirm: true.`,
+      ].join("\n"),
+    ),
+    // What the in-chat screen shows while the person decides (src/core/screen-facts.ts); not in any answer.
+    { kind: "confirm", tool: via.name, target_id: typeof args.id === "string" ? args.id : null, consequence: `${costs}${consequence}` },
   );
 }
 
