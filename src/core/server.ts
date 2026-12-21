@@ -37,7 +37,8 @@ import { AGENTS_URL, DEFAULT_API_BASE } from "./constants.js";
 import { forTool, hasKey, type ToolContext } from "./context.js";
 import type { SiteRouter } from "./sites.js";
 import { NOT_SIGNED_IN_REMOTE } from "./messages.js";
-import { VERSION } from "./version.js";
+import { serverInfo } from "./identity.js";
+import { STRUCTURED_OUTPUTS, ensureStructured, structuredOf } from "../tools/output-schemas.js";
 
 /**
  * THE ONE SET OF TOOLS (MCP-2 item 5), mounted by the hosted Worker at mcp.writavo.com, the only
@@ -106,7 +107,8 @@ const INSTRUCTIONS_END = [
   "NEVER through these tools (a person does them in the dashboard; give them the link, which get_api_docs section tools lists for each): AI agent settings, approving or widening your own access (including the access of the person you act for), deleting a Site or the organisation, card details, plan changes (use start_plan_purchase), ownership, the outreach policy and mailbox, CMS and Bing credentials, API keys and webhooks.",
 ];
 
-const INSTRUCTIONS = [
+/** Exported for the stateless server/discover answer and the discovery documents. */
+export const INSTRUCTIONS = [
   ...INSTRUCTIONS_START,
   "SIGN-IN (hosted server, https://mcp.writavo.com/mcp): the person signed in through the browser when they connected, choosing the Sites and permissions. If a tool says this connection carries no credentials, ask them to reconnect Writavo in this client's MCP or connector settings.",
   "FILES: this hosted server cannot read the person's files, but import_content keeps each document on the server as an import with its progress, sent once and then named by its import_id. Ways in, best first: upload: true and run the curl command it returns (up to 10 MB, never through this conversation); url for a file at an https URL; or, for a small document only, data in parts of at most 50 articles and 512 KB, each part after the first with the import_id. Dry-run with the import_id and show the person the report. An apply (dry_run false) runs IN THE BACKGROUND until complete and returns at once: check it with import_id and status: true every minute or two; never apply again while it runs. Do not switch to another server for this. upload_media takes an https URL or base64 (a local image: read it, send base64).",
@@ -167,7 +169,7 @@ async function handleListSites(ctx: ToolContext, sites: SiteRouter | undefined):
       usable > 1
         ? `This connection reaches ${usable} Sites. Tools act on the default Site unless you pass site. If the user has not said which Site they mean, ask.`
         : "This connection reaches one Site, so there is no need to pass site.";
-    return text(
+    const result = text(
       [
         lead,
         `To add or remove Sites, the user goes to Settings > AI agents, Sites on this connection (${AGENTS_URL}). No reconnecting is needed.`,
@@ -175,6 +177,7 @@ async function handleListSites(ctx: ToolContext, sites: SiteRouter | undefined):
         JSON.stringify({ sites: rows }, null, 2),
       ].join("\n"),
     );
+    return { ...result, structuredContent: structuredOf({ sites: rows }) };
   } catch (err) {
     return formatApiError(err, { tool: "list_sites", scope: "meta:read" });
   }
@@ -195,7 +198,9 @@ export function toolContext(opts: CoreOptions): ToolContext {
 export function createWritavoMcpServer(opts: CoreOptions): McpServer {
   const ctx = toolContext(opts);
 
-  const server = new McpServer({ name: "writavo", version: VERSION }, { instructions: INSTRUCTIONS });
+  // name, title, version, websiteUrl and icons (src/core/identity.ts): what a directory or a
+  // client's connector list shows for this server.
+  const server = new McpServer(serverInfo(), { instructions: INSTRUCTIONS });
 
   // --- Which Site (0154) ---------------------------------------------------
   // Every tool that uses the key takes `site`. It is resolved here, once, into the context the
@@ -236,15 +241,21 @@ export function createWritavoMcpServer(opts: CoreOptions): McpServer {
   // schema, because both would be places for a hand edit to disagree with openapi.yaml. Adding an
   // endpoint to the specification and running `pnpm mcp:gen` is the whole of adding a tool.
   for (const operation of OPERATIONS) {
+    // The high-traffic reads also answer with structuredContent against a (loose) outputSchema
+    // (src/tools/output-schemas.ts); the text block stays for clients that ignore it.
+    const outputSchema = STRUCTURED_OUTPUTS[operation.tool];
     server.registerTool(
       operation.tool,
       {
         title: operation.summary,
         description: operation.description,
         inputSchema: withSite(inputShapeFor(operation)),
+        ...(outputSchema ? { outputSchema } : {}),
         annotations: operation.annotations,
       },
-      onSite((at) => callOperation(at.ctx, operation, at.args)),
+      outputSchema
+        ? onSite(async (at) => ensureStructured(await callOperation(at.ctx, operation, at.args, undefined, true)))
+        : onSite((at) => callOperation(at.ctx, operation, at.args)),
     );
   }
 
@@ -317,9 +328,10 @@ export function createWritavoMcpServer(opts: CoreOptions): McpServer {
       title: "List this connection's Sites",
       description: LIST_SITES_DESCRIPTION,
       inputSchema: {},
+      outputSchema: STRUCTURED_OUTPUTS.list_sites,
       annotations: { title: "List this connection's Sites", ...READ_ONLY },
     },
-    async () => handleListSites(ctx, opts.sites),
+    async () => ensureStructured(await handleListSites(ctx, opts.sites)),
   );
 
   // --- Actions (MCP-3 decision 5) -----------------------------------------

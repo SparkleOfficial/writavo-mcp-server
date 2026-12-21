@@ -4,7 +4,7 @@
  *   import { createWritavoMcpServer } from "@writavo/mcp-server/core";
  *   const server = createWritavoMcpServer({
  *     apiKey: () => props.apiKey,
- *     userAgent: "writavo-mcp-worker/0.5.0",
+ *     userAgent: "writavo-mcp-worker/0.6.0",
  *     host: "remote",
  *   });
  *
@@ -13,7 +13,17 @@
  * process.env, touches a filesystem or keeps a key in module state; the smoke test walks the
  * import graph to hold that line.
  */
-export { createWritavoMcpServer, toolContext, CORE_LOCAL_TOOL_NAMES } from "./server.js";
+export { createWritavoMcpServer, toolContext, CORE_LOCAL_TOOL_NAMES, INSTRUCTIONS } from "./server.js";
+export { serverInfo, SERVER_NAME, SERVER_TITLE, SERVER_DESCRIPTION, SERVER_ICONS, ICON_SIZES, WEBSITE_URL } from "./identity.js";
+export type { ServerIcon } from "./identity.js";
+export {
+  describeServer,
+  HOSTED_PROTOCOL_VERSIONS,
+  SDK_PROTOCOL_VERSION,
+  STATELESS_PROTOCOL_VERSION,
+} from "./discovery.js";
+export type { ServerDescription } from "./discovery.js";
+export { STRUCTURED_TOOL_NAMES } from "../tools/output-schemas.js";
 export type { CoreOptions } from "./server.js";
 export type { ToolContext } from "./context.js";
 export type { ConnectionSite, SiteAccess, SiteRouter } from "./sites.js";

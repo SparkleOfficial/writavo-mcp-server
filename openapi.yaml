@@ -5,179 +5,107 @@ info:
   version: "1.8.0"
   summary: The CMS control plane for a Writavo Site.
   description: |
-    The Writavo Content API is the programmable half of the CMS. It lets you create, edit,
-    organise, publish and schedule content without opening the dashboard, and it is the same
-    surface the dashboard itself is built on.
+    Create, edit, organise, publish and schedule content without the dashboard, which is built on
+    this same API.
 
-    ## The Site is resolved from your key, never from your request
+    ## Your key decides the Site
 
-    Every key belongs to exactly one Site. The API resolves the owning Site from the key on
-    every request, so there is no site or tenant parameter anywhere in this specification.
-    An object belonging to a different Site is not visible to you at all: it returns 404,
-    never 403, so the API never discloses that it exists.
+    Every key belongs to one Site, so no endpoint takes a Site parameter. Another Site's object
+    returns 404, never 403, so its existence is never disclosed.
 
-    ## Draft by default: what happens if you create an article and never publish it
+    ## Drafts stay private until you publish
 
-    `POST /articles` always creates the article at `status: draft`. A draft is private. It is
-    not readable on your public blog, it is not in your sitemap, it is not in any feed, and no
-    part of the AI pipeline will ever pick it up, rewrite it or publish it. It simply sits
-    there, editable, until you call `POST /articles/{id}/publish` or delete it.
+    `POST /articles` always creates a `draft`: not on your blog, sitemap or feeds, and never
+    touched by the AI pipeline. Publishing is always a separate `POST /articles/{id}/publish`.
 
-    There is no way to create an article that is public in one call. Publishing is always a
-    separate, explicit request. That is the safety property this whole API rests on: nothing
-    you send us becomes public by accident.
+    You set three statuses, `draft`, `scheduled` and `published`, through the lifecycle endpoints
+    (`/publish`, `/unpublish`, `/schedule`, `/cancel-schedule`), not by PATCHing `status`. The
+    other ten belong to the AI pipeline: readable, never settable (`422 VALIDATION_FAILED`).
 
-    ## Statuses you may set, and statuses you may only read
+    ## What costs money
 
-    Three statuses are yours: `draft`, `scheduled` and `published`. You move between them with
-    the lifecycle endpoints (`/publish`, `/unpublish`, `/schedule`, `/cancel-schedule`), not by
-    PATCHing `status`.
-
-    The remaining ten statuses belong to the AI pipeline. You can read them, so you can see
-    what the engine is doing, but you cannot set them. A `PATCH` that tries to move an article
-    into a pipeline status is rejected with `422 VALIDATION_FAILED`. This prevents an API
-    client from injecting work into the generation engine, and therefore into your bill.
-
-    ## What costs money, and what happens if you run out of credits
-
-    Most of this API is free: content, taxonomy, media, publishing, settings, the team, reads of
-    every kind. A short, fixed list of operations spends the organisation's credits or money, and
-    every one of them is marked in this specification, so a client never has to guess:
+    Content, taxonomy, media, publishing, settings, the team and every read are free. The rest is
+    marked:
 
     - **Spends credits** (`x-spends-credits: true`): `POST /pipeline/runs`, turning the pipeline
-      on or up with `PATCH /pipeline/config`, sending an article back for an AI rewrite or new
-      images with `POST /pipeline/articles/{id}/requeue`, and six paid SEO scans
+      on or up with `PATCH /pipeline/config`, an AI rewrite or new images with
+      `POST /pipeline/articles/{id}/requeue`, and six paid SEO scans
       (`POST /seo/site-metrics/refresh`, `/seo/content-gaps/scan`, `/seo/llm-mentions/check`,
       `/seo/backlinks/scan`, `/seo/backlinks/detail-pull`, `/seo/link-opportunities/intersect-scan`).
-    - **Spends money without credits** (`x-spends-money: true`): connecting a custom domain
-      (5 US dollars a month once it verifies), a keyword rank check (vendor cost), turning on
-      auto-refill (charges the saved card) and keeping the current plan instead of a scheduled
-      downgrade.
+    - **Spends money without credits** (`x-spends-money: true`): a custom domain (5 US dollars a
+      month once it verifies), a keyword rank check, turning on auto-refill (charges the saved
+      card) and keeping the current plan instead of a scheduled downgrade.
 
-    A paid operation is gated by independent checks, in this order:
+    A paid operation is checked in this order:
 
-    1. **Scope.** Your key must carry the operation's scope, or you get `403 INSUFFICIENT_SCOPE`.
-    2. **Entitlement.** Your plan must include the capability, or you get `402 NOT_ENTITLED`.
-       Note this applies to the AI pipeline only. The CMS half of this API - content, media,
-       taxonomy, webhooks, reads and writes - is included on every plan, and is billed by usage
-       rather than gated by tier.
-    3. **Availability.** A capability Writavo has switched off platform wide answers
-       `409 FEATURE_UNAVAILABLE`, and something the operation needs that is not set up yet
-       answers `409 PREREQUISITE_MISSING` naming the operation that sets it up.
-    4. **Credits.** Your organisation must be able to afford the next unit of work, or you get
-       `402 INSUFFICIENT_CREDITS`.
-    5. **Spend cap.** Your Site's own monthly cap must not be reached, or you get
-       `402 SPEND_CAP_REACHED`.
+    1. Scope: `403 INSUFFICIENT_SCOPE`.
+    2. Entitlement: `402 NOT_ENTITLED`. AI pipeline only; the CMS is on every plan, billed by usage.
+    3. Availability: `409 FEATURE_UNAVAILABLE` (switched off platform wide) or
+       `409 PREREQUISITE_MISSING` (names the operation that sets it up).
+    4. Credits: `402 INSUFFICIENT_CREDITS`.
+    5. The Site's monthly spend cap: `402 SPEND_CAP_REACHED`.
 
-    These are distinct error codes on purpose, because the fix differs: buy credits, raise
-    your cap, upgrade your plan, or set up the missing piece.
+    If credits run out mid run, the engine stops at the next stage boundary: finished work is kept
+    and charged, nothing is half written, and the run ends `status: partial` (reason in
+    `GET /pipeline/runs/{id}`). Top up and request another run to resume.
 
-    A run is a request to the engine, not a transaction. If credits run out part way through a
-    run that has already started, the engine stops cleanly at the next stage boundary. Work
-    already completed is kept and already charged. Nothing is rolled back, no article is left
-    half written, and every article stays at whatever status it legitimately reached. The run
-    finishes with `status: partial` and a reason you can read from `GET /pipeline/runs/{id}`.
-    Top up and request another run and the engine resumes from where it stopped.
+    ## Versioning
 
-    ## Versioning promise
+    `/v1` is additive only, so tolerate unknown response fields. Removing a field or enum value,
+    renaming anything, making an optional field required or changing a status code ships as
+    `/v2`, with `/v1` kept alongside. Read-only enums (such as `article.status`) may gain values.
 
-    `/v1` is additive only. We may add new endpoints, new optional request fields and new
-    response fields, and you must tolerate unknown response fields. We will not, within `/v1`,
-    remove a field, remove or narrow an enum value, rename anything, make an optional request
-    field required, or change the HTTP status code of an existing outcome. Any of those would
-    ship as `/v2`, with `/v1` supported alongside it.
+    ## Moving a blog in
 
-    New values may be added to read-only enums (for example `article.status`, if the pipeline
-    grows a stage). Treat every read-only enum as open and fall through gracefully on a value
-    you do not recognise.
-
-    ## Moving an existing blog in
-
-    Content you bring from another system keeps its identity. Send your old system's id for each
-    article as `external_id` and look it up with `GET /articles?external_id=` before writing, so
-    a second run updates instead of duplicating. Keep the old `slug` so the URL does not change,
-    and send the article's old URLs to `POST /redirects/bulk` (or as `old_urls` in the Writavo
-    Import Format): WordPress's `/2021/03/my-post/` and `/?p=123` then answer with a 301 to the
-    article instead of a 404.
-    Record each article's original dates when you create or update it, as
-    `original_published_at` (and optionally `original_content_updated_at`): whenever the article
-    is first published, from the dashboard, the API, an MCP client, a schedule or the pipeline, it
-    goes live with that date instead of today's, so you can import everything as drafts and
-    publish later without losing its history. You can also pass `published_at` (and optionally
-    `content_updated_at`) in the body of `POST /articles/{id}/publish`, which wins over the
-    recorded dates. Either way your feed order, structured data and sitemap dates stay what they
-    were. The migration guide walks through the whole import.
+    Send each article's old id as `external_id` (look it up with `GET /articles?external_id=`
+    first, so a re-run updates), keep its `slug`, and send old URLs to `POST /redirects/bulk` (or
+    `old_urls` in the import format) so they answer 301. Record `original_published_at` (and
+    optionally `original_content_updated_at`) and the article goes live with that date whenever it
+    is first published; `published_at` in the body of `POST /articles/{id}/publish` overrides it.
+    See the migration guide.
 
     ## Signing in from a terminal
 
-    Command line tools and MCP clients do not need a key pasted into them. `POST /auth/device`
-    starts a sign-in that a person approves in the dashboard, and the key the client generated
-    becomes an ordinary secret key for the Site they choose. These two endpoints are the only
-    ones that take no API key. A key obtained this way can extend itself while it is in use
-    (`POST /auth/key/extend`) and revoke itself on sign-out (`POST /auth/key/revoke`).
+    `POST /auth/device` starts a sign-in a person approves in the dashboard, turning the client's
+    key into a secret key for the Site they choose. These two device endpoints are the only ones
+    without an API key. Such a key can extend (`POST /auth/key/extend`) and revoke
+    (`POST /auth/key/revoke`) itself. The hosted MCP server (`https://mcp.writavo.com/mcp`) does
+    the same through OAuth 2.1; this API accepts API keys only.
 
-    AI assistants that support remote MCP servers can skip the terminal entirely: the hosted
-    server at `https://mcp.writavo.com/mcp` signs a person in with OAuth 2.1 and one browser
-    consent, and underneath runs this same device sign-in on their behalf. OAuth exists on that
-    host only. This API accepts API keys and nothing else.
+    Beyond content, keys reach settings, the pipeline, plan, formats and prompts, delivery, SEO,
+    outreach (read only), the team, billing and reports, each under its own scope.
 
-    ## Everything the dashboard does, not just content
+    ## AI agents
 
-    Beyond content, a key can read and change the Site's settings and knowledge profile, the AI
-    pipeline's configuration, the content plan, article formats and prompts, how the blog is
-    delivered (reverse proxy, custom domain, hosted site, CMS push), the SEO suite, outreach
-    status (read only), the team and its permissions, billing, and the Site's reports and logs.
-    Each area has its own scope, so a key only reaches what it was given. A few things are never
-    possible through the API at all; they are listed at the end of this section with the page a
-    person uses instead.
+    A key from a device or OAuth sign-in is an AI agent's key:
 
-    ## AI agents: the switch, approvals and the call log
+    - **Switch.** An owner or admin can turn AI agent access off; agent keys then get
+      `403 AGENT_ACCESS_DISABLED` until it is back on, with no new sign-in needed. Dashboard keys
+      are unaffected.
+    - **Approvals.** Operations marked `x-writavo-approval` first answer `428 APPROVAL_REQUIRED`
+      with a link. Once a person approves, retry the identical request with `Writavo-Approval`.
+      Approvals are single use, last 24 hours and are bound to the key, the exact method, path and
+      body, and its effect; if that changed, the retry is `409 APPROVAL_INVALID`.
+    - **Call log.** Every agent request is logged under Settings > AI agents.
 
-    A key approved through a device or OAuth sign-in is an AI agent's key, and three controls
-    apply to it that apply to no other key:
+    MCP client requests (with `Writavo-Mcp-Tool`) are gated and logged the same way even with a
+    dashboard key; the switch follows only the key's origin. Only the person whose assistant asked
+    can approve a team change. `x-writavo-approval-always: true` is asked every time; the six
+    content actions below follow the organisation's approvals switch; `x-writavo-approval-when`
+    gates only the case it names.
 
-    - **The switch.** An owner or admin can turn AI agent access off for the whole organisation.
-      Every agent key then gets `403 AGENT_ACCESS_DISABLED` until it is turned back on; nobody
-      has to sign in again. Keys made in the dashboard are unaffected.
-    - **Approvals.** Operations marked `x-writavo-approval` answer an agent's first attempt with
-      `428 APPROVAL_REQUIRED` and a link. A person approves or denies it in the dashboard, and
-      the agent retries the identical request with the `Writavo-Approval` header. An approval is
-      single use, lasts 24 hours, and is bound to that key, that exact request (the same method,
-      path and body) and what the request would do: if the effect changed between the approval
-      and the retry (the article's status moved, the price of the pack changed, the member's
-      role is different), the retry is `409 APPROVAL_INVALID` ("What this request would do has
-      changed...") and a new approval is needed. Requests an MCP client makes (they carry
-      `Writavo-Mcp-Tool`, or arrive through the hosted MCP server) are gated and logged the same
-      way even when the client holds a key made in the dashboard; the AI agent switch still
-      follows only the key's origin. A team change can only be approved by the person whose assistant asked for it,
-      never by the member it affects. Every gated operation is marked `x-writavo-approval-always: true`
-      and is asked for every agent key, except six: deleting an article, category, tag, author
-      or media file, and unpublishing an article, which the organisation's approvals switch may
-      turn off. An operation with `x-writavo-approval-when` is gated only in the case that
-      sentence names.
-    - **The call log.** Every request an agent key makes is recorded (operation, outcome,
-      duration, and the MCP tool named in `Writavo-Mcp-Tool` when one is sent) and shown under
-      Settings > AI agents.
-
-    The approval actions, by family:
-
-    - **Spends money or credits (always asked):** requesting a pipeline run, turning the
-      pipeline on or up, sending an article back through the AI, the seven paid SEO scans,
-      turning on or raising auto-refill, raising or removing the Site's credit cap, and keeping
-      the current plan.
-    - **Changes the team (always asked):** inviting someone, changing a member's role, removing a
-      member, changing a member's permissions, and changing what a role can do.
-    - **Changes the live site (always asked):** setting up the reverse proxy, connecting a custom
-      domain (which also costs 5 US dollars a month), removing the custom domain, publishing the
-      hosted blog, disconnecting the external CMS, and pushing articles to it.
-    - **Cannot be undone (always asked):** deleting an article format.
-    - **Content (asked while the organisation requires approvals, the default):** deleting an
-      article, category, tag, author or media file, and unpublishing an article.
+    - **Always asked:** spending (pipeline runs, turning the pipeline on or up, AI rewrites, the
+      seven paid SEO scans, turning on or raising auto-refill, raising or removing the credit cap,
+      keeping the current plan); team
+      changes (invites, roles, removals, member and role permissions); live-site changes (reverse
+      proxy, custom domain on or off, publishing the hosted blog, disconnecting or pushing to the
+      external CMS); deleting an article format.
+    - **Asked while approvals are required (the default):** deleting an article, category, tag,
+      author or media file, and unpublishing an article.
 
     ## What an AI agent can never do
 
-    These are refused by the server whatever scopes a key carries, and none of them has an API
-    route. Each has one next step: a person does it in the dashboard.
+    Refused whatever the scopes, with no API route. A person does each in the dashboard.
 
     | Never through an agent | What to tell the person |
     |---|---|
@@ -222,144 +150,128 @@ tags:
     description: The media library. Two step upload, then registration.
   - name: Imports
     description: |
-      Bring a whole blog in, or keep pushing articles from another system, in the Writavo Import
-      Format (https://writavo.com/schemas/import-v1.json). Send the document once, check the dry
-      run, then start it: Writavo runs the import on its own servers until every article is done,
-      at the pace the rate limits allow, with nobody connected. Articles are matched by
-      `external_id`, so pushing the same article again updates it rather than duplicating it.
-      The same imports back the MCP server's `import_content` tool.
+      Import a whole blog, or keep pushing articles from another system.
+
+      Send a Writavo Import Format document (https://writavo.com/schemas/import-v1.json), check the
+      dry run, then start it; it runs server side. Matching on `external_id` makes a repeat push an
+      update. Also behind the MCP `import_content` tool.
   - name: Pipeline
     description: |
-      The AI generation engine: runs, the content plan, the pipeline's configuration and sending
-      an article back through it. Requesting a run, turning the pipeline on or up, and an AI
-      rewrite spend credits; each is marked `x-spends-credits`.
+      The AI generation engine: runs, the content plan, configuration and AI rewrites.
+
+      Runs, turning the pipeline on or up, and rewrites spend credits (`x-spends-credits`).
   - name: Formats and prompts
     x-mcp-surface: action
     description: |
-      Article formats (the SEO blueprints the generator follows) and the AI prompt used at each
-      pipeline stage: read the defaults, override one for this Site, reset it.
+      Article formats (the SEO blueprints the AI follows) and each pipeline stage's prompt.
+
+      Read the defaults, override one per Site, or reset it.
   - name: Content types
     description: |
-      Your Site's own content models: a Product, a Testimonial, a Homepage. A content type is a list
-      of fields (text, numbers, dates, choices, media, references to other entries and articles,
-      reusable components and flexible blocks) with validation rules. Define them in the dashboard,
-      one at a time here, or all at once from a file with `POST /content-types/apply`. A type of kind
-      `article_fields` (API id `article`) adds custom fields to your articles instead.
+      Your Site's own content models, such as a Product or a Testimonial.
+
+      Fields (text, numbers, dates, choices, media, references, components, blocks) with validation.
+      Define them in the dashboard, here, or from a file with `POST /content-types/apply`. Kind
+      `article_fields` (API id `article`) adds custom fields to articles.
   - name: Entries
     description: |
-      The content of your content types. Entries are drafts until published, can be scheduled to
-      publish and to unpublish, keep every saved version, and count as documents on the CMS meter
-      like articles do. A publishable key reads published entries only.
+      The content of your content types.
+
+      Drafts until published, schedulable to publish and unpublish, fully versioned, and counted as
+      documents on the CMS meter. Publishable keys read published entries only.
   - name: Site settings
     x-mcp-surface: action
     description: |
-      The Site's name, primary domain, locale, niche and timezone, and its knowledge profile: the
-      brand voice, product description and audience the AI writes for.
+      The Site's name, primary domain, locale, niche, timezone and knowledge profile.
+
+      The profile is the brand voice, product and audience the AI writes for.
   - name: Organisation
     x-mcp-surface: action
     description: |
-      The organisation that owns the Site: its name and the caller's role. The AI agent controls
-      are readable here and changeable only by a person in the dashboard.
+      The organisation's name and your role.
+
+      AI agent controls are readable here; only a person changes them, in the dashboard.
   - name: Delivery
     x-mcp-surface: action
     description: |
-      How the blog reaches readers: the reverse proxy on the customer's domain, a custom domain,
-      the Writavo hosted site and its branding, the headless read API, and pushing to an
-      external CMS. Connecting a custom domain costs money; publishing the hosted site and
-      pushing to a CMS put content live.
+      How the blog reaches readers: reverse proxy, custom domain, hosted site and branding, headless API or CMS push.
+
+      A custom domain costs money; publishing the hosted site or pushing to a CMS puts content live.
   - name: SEO
     x-mcp-surface: action
     description: |
-      The SEO suite: site metrics, competitors, tracked keywords and alerts, content gaps,
-      internal links, LLM mentions, engagement, backlinks, the disavow list and link
-      opportunities. Reads and curation are free; the seven scans marked `x-spends-credits` or
-      `x-spends-money` cost money and always need a person's approval when an AI agent asks.
+      The SEO suite: metrics, competitors, tracked keywords and alerts, content gaps and links.
+
+      Also LLM mentions, engagement, backlinks, disavow and link opportunities. Reads and curation
+      are free; the seven paid scans always need a person's approval for an AI agent.
   - name: Engagement
     x-mcp-surface: action
     description: |
-      Views, reactions, share clicks and comment counts per article: record them live from your
-      own server (`POST /engagement/events`), read one article's counters
-      (`GET /engagement/posts/{slug}`) or up to 50 at once for an index page
-      (`GET /engagement/posts?slugs=`), and bring a migrated blog's history with it
-      (`POST /engagement/import`). The Site-wide engagement report is `GET /seo/engagement`.
+      Per-article views, reactions, share clicks and comment counts.
+
+      Record from your server (`POST /engagement/events`), read one or up to 50
+      (`GET /engagement/posts/{slug}`, `GET /engagement/posts?slugs=`), or import a migrated blog's
+      history (`POST /engagement/import`). Site-wide report: `GET /seo/engagement`.
   - name: Redirects
     x-mcp-surface: action
     description: |
-      Old URLs and where they send readers now. Your blog answers each with a 301 wherever the
-      URL would otherwise be a 404, on the hosted site, a custom domain and the reverse proxy.
-      Changing a published article's slug, or a category's or tag's, adds one automatically.
-      Import a migrated blog's old URLs here, and export the ones your own server has to answer.
+      Old URLs and where they now send readers.
+
+      Each answers 301 where the URL would 404 (hosted site, custom domain, reverse proxy). Changing
+      a published article, category or tag slug adds one. Import old URLs, or export those your own
+      server must answer.
   - name: Analytics
     x-mcp-surface: action
     description: |
-      Visitor analytics for the pages that show your articles, wherever they are served: the setup
-      (site id and snippet), turning it on or off, the domains that count, the visitor report, and a
-      check that the script is installed on a page. Cookieless: a visitor is counted once a day from a
-      hash under a salt that changes daily, and no cookie or browser storage id is set. Hosted Writavo
-      blogs carry the script automatically; anywhere else, paste the `snippet` from
-      `GET /analytics/setup` inside `<head>`. Guide: https://writavo.com/docs/analytics.
+      Cookieless visitor analytics for every page that shows your articles.
 
-      The script tag's attributes:
-
-      - `data-site` (required): the Site's public id, `wa_` followed by 24 hex characters.
-      - `data-include` (optional): a regular expression; only pages whose path matches it are counted,
-        for a blog inside a bigger app (`data-include="^/blog(/|$)"`). An invalid pattern is ignored
-        and every page counts.
-      - `data-api` (optional): the full URL to send events to instead of the collector's own
-        `/api/a/e`, for a setup that forwards them itself.
-
-      It counts one pageview on load and on every client-side navigation, and the time the page was
-      visible when the reader leaves. It stays silent on localhost, 127.x, 0.0.0.0 and file: pages, in
-      automated browsers (`navigator.webdriver`, Cypress, PhantomJS, Nightmare), and for a visitor who
-      sets `localStorage.writavo_ignore = "true"` (to exclude your own visits). A Content Security
-      Policy must allow the collector origin in both `script-src` and `connect-src`. The collector
-      answers 202 to every event, accepted or not, so it cannot tell you whether an install works: use
-      `POST /analytics/install-check`, or `install` in `GET /analytics/setup`, which shows the last
-      event that arrived and any hosts that were turned away.
+      No cookie or storage id: a visitor is a hash under a daily salt. Hosted blogs carry the script;
+      elsewhere paste the `snippet` from `GET /analytics/setup` into `<head>`. The collector answers
+      202 to every event, so verify with `POST /analytics/install-check`. Script attributes, CSP and
+      exclusions: https://writavo.com/docs/analytics.
   - name: Comments
     x-mcp-surface: action
     description: |
-      Reader comments on articles. Off until someone turns them on (`PATCH /comments/settings`). The
-      hosted blog shows a comment form by itself; a site that renders its own pages reads
-      `GET /comments/posts/{slug}` (publishable key) and posts readers' comments with
-      `POST /comments` from its own server. Moderators approve, hold, mark as spam, reply and delete,
-      here or in the dashboard. Plain text only, one level of replies, the email address is never
-      shown publicly, and a reader's IP is kept only as a hash under a salt that changes daily, for
-      rate limits. `comments:read` and `comments:write` need the comments.moderate permission,
-      because the moderation queue carries email addresses.
+      Reader comments on articles, off until someone turns them on.
+
+      Turn on with `PATCH /comments/settings`. The hosted blog shows a form; your own site reads
+      `GET /comments/posts/{slug}` (publishable key) and posts with `POST /comments` server side.
+      Moderate here or in the dashboard. Plain text, one reply level, emails never public, IPs only
+      as a daily-salted hash. `comments:read`/`comments:write` need the comments.moderate permission.
   - name: Outreach
     x-mcp-surface: action
     description: |
-      Link outreach, read only: readiness, the connected mailbox, contacts, campaigns and
-      threads. Contains personal data of people outside the organisation. Accepting the outreach
-      policy and connecting a mailbox are done by a person in the dashboard.
+      Link outreach, read only: readiness, mailbox, contacts, campaigns and threads.
+
+      Holds outsiders' personal data. Policy acceptance and mailbox setup happen in the dashboard.
   - name: Team
     x-mcp-surface: action
     description: |
-      Members, invites, roles and permissions. Every change needs a person's approval when an AI
-      agent asks, and an agent can never change the access of the person it acts for, nor
-      anything to do with ownership.
+      Members, invites, roles and permissions.
+
+      An AI agent needs approval for every change, and can never change the access of the person it
+      acts for or anything about ownership.
   - name: Billing
     x-mcp-surface: action
     description: |
-      The plan, credit balance, USD account balance and its activity, allowances, overage
-      estimate, invoices, credit packs, auto-refill and the Site's credit cap. Payment details and
-      plan changes are never taken here: they are links a person opens.
+      The plan, credits, USD balance, allowances, invoices, credit packs, auto-refill and credit cap.
+
+      Also balance activity and the overage estimate. Payment details and plan changes are links a
+      person opens.
   - name: Insights
     x-mcp-surface: action
     description: |
-      Reports and logs: the Site overview, costs per Site and per article, taxonomy counts,
-      function logs, the audit log and the AI agent call log.
+      Reports and logs: the Site overview, costs per Site and article, taxonomy counts, and the
+      function, audit and AI agent call logs.
   - name: API keys
-    description: Key management. Specified here, implemented in API-2.
+    description: List, create, rotate and revoke API keys.
   - name: Webhooks
-    description: |
-      Outbound event delivery. Register an HTTPS endpoint, subscribe it to events, and receive a
-      signed POST whenever your content changes, from this API or from the dashboard.
+    description: Signed HTTPS POSTs to your endpoint when content changes, from the API or the dashboard.
   - name: Device sign-in
     description: |
-      Device sign-in for command line tools and MCP clients: a person approves access in the
-      dashboard instead of copying a key. The only endpoints that take no API key.
+      Sign-in for command line tools and MCP clients, approved by a person in the dashboard.
+
+      The only endpoints that take no API key.
 
 security:
   - apiKey: []
@@ -14022,23 +13934,14 @@ components:
       type: http
       scheme: bearer
       description: |
-        `Authorization: Bearer <key>`.
+        `Authorization: Bearer <key>`. Two kinds:
 
-        Two kinds of key, distinguished by their prefix:
+        - **`wv_pub_`, publishable.** Browser safe, read only, published content only, and only on
+          operations marked `x-publishable: true` (anything else is `403 INSUFFICIENT_SCOPE`).
+        - **`wv_sk_`, secret.** Server side only; never ship or commit one. Any scope.
 
-        - **`wv_pub_`, publishable.** Safe in a browser or a mobile app. Read only, and it can
-          only see content at `status: published`. It cannot read drafts, cannot write, and
-          cannot see keys, usage, media, the pipeline queue or webhooks. The operations it may
-          reach are marked `x-publishable: true`; everything else is `403 INSUFFICIENT_SCOPE`
-          for a publishable key regardless of its scopes.
-        - **`wv_sk_`, secret.** Server side only. Never ship one to a client, and never commit
-          one. It can carry any scope.
-
-        A secret key's authority is its creator's live permissions intersected with the scopes
-        it was given. Narrowing or removing that person's access narrows every key they created,
-        on the next request. A key never outranks the person who made it.
-
-        Only a hash is stored. A lost key cannot be recovered, only rotated.
+        A secret key is limited to its scopes and its creator's current permissions, so narrowing the
+        person narrows their keys. Only a hash is stored: a lost key can only be rotated.
 
   parameters:
     Cursor:
@@ -14046,16 +13949,16 @@ components:
       in: query
       required: false
       description: |
-        The opaque cursor from `data.next_cursor` on the previous page. Do not parse it or
-        construct one; its encoding is not part of this contract and will change.
+        The opaque cursor from `data.next_cursor` on the previous page. Do not parse or build one; its
+        encoding will change.
       schema: { type: string }
     Limit:
       name: limit
       in: query
       required: false
       description: |
-        Page size. Values above the maximum are clamped rather than rejected, so a client asking
-        for a thousand rows gets a hundred and a `next_cursor`.
+        Page size. Values above the maximum are clamped, not rejected: ask for a thousand and you get a
+        hundred and a `next_cursor`.
       schema:
         type: integer
         minimum: 1
@@ -14066,19 +13969,12 @@ components:
       in: header
       required: true
       description: |
-        A unique key you generate per logical operation, 1 to 255 printable ASCII characters. A
-        UUID is the obvious choice.
+        A unique key per logical operation, 1 to 255 printable ASCII characters (a UUID works), scoped
+        to the Site and endpoint and kept for 24 hours.
 
-        Retry with the **same** key and the same body and you get the original response replayed
-        rather than a second object. This is what makes a network timeout safe: you never know
-        whether the first request landed, so you retry with the same key and find out.
-
-        Same key with a **different** body is `409 IDEMPOTENCY_KEY_CONFLICT`, because reusing a
-        key for different work is a bug in your client rather than a retry. Same key while the
-        first request is still running is `409 IDEMPOTENCY_KEY_IN_FLIGHT`; wait and retry.
-
-        Keys are scoped to the Site and the endpoint, and are retained for 24 hours. After that
-        the same key is a new operation.
+        - Same key and body: the original response is replayed, so retrying a timeout is safe.
+        - Same key, different body: `409 IDEMPOTENCY_KEY_CONFLICT`.
+        - Same key while the first is running: `409 IDEMPOTENCY_KEY_IN_FLIGHT`; wait and retry.
       schema:
         type: string
         minLength: 1
@@ -14103,11 +13999,8 @@ components:
       in: header
       required: false
       description: |
-        The `ETag` from your last read of this object. If it has changed since then you get
-        `412 PRECONDITION_FAILED` and your write is not applied, so two people editing the same
-        article cannot silently overwrite each other.
-
-        Optional in v1 for compatibility. Omitting it means last write wins. Send it.
+        The `ETag` from your last read. If the object changed since, you get `412 PRECONDITION_FAILED`
+        and nothing is written. Optional in v1; without it the last write wins. Send it.
       schema: { type: string }
     WritavoApproval:
       name: Writavo-Approval
@@ -14535,34 +14428,30 @@ components:
             There is no total count: counting a growing table on every list request is the kind
             of query that gets slower exactly as a customer succeeds.
       description: |
-        The shape of `data` on every list endpoint. Paging is cursor based rather than offset
-        based, so rows are never skipped or repeated when content changes mid pagination.
+        The shape of `data` on every list endpoint. Paging is by cursor, so rows are never skipped or
+        repeated when content changes mid pagination.
 
     # ---- enums -----------------------------------------------------------
     ArticleStatus:
       type: string
       description: |
-        The article state machine. Thirteen values, in two groups.
+        Thirteen values in two groups.
 
-        **Yours, settable through the lifecycle endpoints:**
+        **Yours, set through the lifecycle endpoints:** `draft` (private; every article starts here and
+        the AI never touches it), `scheduled` (a cron publishes it at `scheduled_publish_at`) and
+        `published` (public on your blog).
 
-        - `draft` - private and editable. Where every article starts. Never touched by the AI.
-        - `scheduled` - has a future `scheduled_publish_at`. A cron publishes it at that time.
-        - `published` - public on your blog.
+        **The pipeline's, read only** (a `PATCH` naming one is `422 VALIDATION_FAILED`):
 
-        **The pipeline's, readable but not settable.** A `PATCH` naming any of these is rejected
-        with `422 VALIDATION_FAILED`:
-
-        - `discovered`, `scored`, `skipped` - a candidate source found and triaged.
-        - `scraped` - source fetched, research signal extracted.
-        - `generated` - a draft the engine wrote, awaiting quality review.
-        - `needs_improvement` - failed quality review; queued for a rewrite.
-        - `needs_images` - text is final, images are being generated.
-        - `queued` - finished and waiting for its publishing slot.
+        - `discovered`, `scored`, `skipped` - a source found and triaged.
+        - `scraped` - source fetched.
+        - `generated` - awaiting quality review.
+        - `needs_improvement` - failed review, queued for a rewrite.
+        - `needs_images` - images in progress.
+        - `queued` - waiting for its publishing slot.
         - `rejected`, `failed` - abandoned, or errored past retry.
 
-        More pipeline values may be added within v1 as the engine grows. Handle unknown values
-        gracefully.
+        More pipeline values may appear within v1; handle unknown ones gracefully.
       enum:
         - discovered
         - scored
@@ -15375,43 +15264,29 @@ components:
     KeyKind:
       type: string
       description: |
-        `publishable` keys are prefixed `wv_pub_` and are safe in client code: read only, limited
-        to published content, and admitted only to the operations marked `x-publishable: true`.
-        Anything else returns `403 INSUFFICIENT_SCOPE`, whatever scopes the key carries.
+        `publishable` (`wv_pub_`): safe in client code, read only, published content only, and only on
+        operations marked `x-publishable: true`; anything else is `403 INSUFFICIENT_SCOPE`.
 
-        `secret` keys are prefixed `wv_sk_` and are server side only.
+        `secret` (`wv_sk_`): server side only.
       enum: [publishable, secret]
 
     Scope:
       type: string
       description: |
-        What a key is permitted to do. A key carries a set of these, and every operation names
-        the one it needs.
+        What a key may do; every operation names the scope it needs. A scope is the outer bound: the
+        creator's live permissions, the plan and, for pipeline runs, credits and the spend cap still apply.
 
-        Scope is the outer bound, not the whole answer. A request must also pass the creator's
-        live permissions, the plan entitlement, and, for a pipeline run, credits and the spend
-        cap. A scope you hold can still be refused by the gate behind it.
-
-        A publishable key may only carry `:read` scopes, and only ever sees published content.
-        Three of them are deliberately NOT available to a publishable key, because the endpoints
-        behind them return things a browser bundle must not carry: `media:read` lists the whole
-        library including assets attached only to drafts, `pipeline:read` returns the Site's
-        unpublished editorial queue, and `webhooks:read` is account configuration.
-
-        `meta:read` IS publishable, but `GET /usage` within it is not: it returns the
-        organisation's credit balance and plan, and a publishable key presenting it gets
-        `403 INSUFFICIENT_SCOPE`. Every operation states which side of that line it is on in
-        `x-publishable`. None of the settings, delivery, SEO, outreach, team, billing, insights or
-        logs scopes can be held by a publishable key.
-
-        An AI agent's key (from a device or OAuth sign-in) can carry every scope except
-        `keys:read`, `keys:write`, `webhooks:read` and `webhooks:write`: credentials and event
-        delivery stay with people. `comments:read` and `comments:write` need the comments.moderate
-        permission, because the moderation queue carries commenters' email addresses; a Site's
-        approved comments are read with `articles:read`, and a reader's comment is posted with
-        `engagement:write`. `plan:write` and `prompts:write` let a key change what the AI
-        writes; `pipeline:config`, `seo:write`, `delivery:write` and `billing:write` include
-        operations that spend money; `team:write` and `roles:write` change who can do what.
+        - **Publishable keys:** `:read` scopes only, never `media:read`, `pipeline:read`, `webhooks:read`
+          or any settings, delivery, SEO, outreach, team, billing, insights or logs scope. `meta:read`
+          is allowed but `GET /usage` is not. See `x-publishable` on each operation.
+        - **AI agent keys:** any scope except `keys:read`, `keys:write`, `webhooks:read` and
+          `webhooks:write`.
+        - **Comments:** `comments:read` and `comments:write` need the comments.moderate permission.
+          Approved comments are read with `articles:read`; readers' comments are posted with
+          `engagement:write`.
+        - **Sensitive:** `plan:write` and `prompts:write` change what the AI writes; `pipeline:config`,
+          `seo:write`, `delivery:write` and `billing:write` can spend money; `team:write` and
+          `roles:write` change who can do what.
       enum:
         - articles:read
         - articles:write
@@ -15457,15 +15332,9 @@ components:
     WebhookEvent:
       type: string
       description: |
-        Events you can subscribe to. Every one of them corresponds to a mutation this API can
-        perform, and each fires whether the change came from this API or from the dashboard.
-
-        More may be added within v1, so ignore an event type you do not recognise rather than
-        failing the delivery.
-
-        `article.published` is the one most integrations want: it is the signal to rebuild a
-        statically generated site. `article.unpublished` and `article.deleted` are the ones people
-        forget, and forgetting them leaves content live on your site after it is gone from ours.
+        Fired for changes from this API or the dashboard. More may be added within v1; ignore unknown
+        types. `article.published` is the usual rebuild signal; also handle `article.unpublished` and
+        `article.deleted`, or removed content stays live on your site.
       enum:
         - article.created
         - article.updated
@@ -15498,14 +15367,8 @@ components:
     WebhookPayload:
       type: object
       description: |
-        The body of every delivery. It is JSON, it is what the signature is computed over, and it
-        is byte-identical across retries and redeliveries of the same event.
-
-        `data` is the resource in the same shape the REST API returns it, so a handler for
-        `article.published` can use the same parser as `GET /articles/{id}`. The one exception is
-        a `*.deleted` event, where the object no longer exists and `data` carries only its `id`.
-
-        `website_id` deliberately appears nowhere: you already know which Site you configured.
+        The JSON body of every delivery: what the signature covers, byte-identical across retries. `data`
+        is the resource as the REST API returns it (only its `id` for `*.deleted`). No `website_id`.
       required: [id, event, created_at, data]
       properties:
         id:
@@ -20028,50 +19891,37 @@ components:
   responses:
     BadRequest:
       description: |
-        `INVALID_REQUEST`. The request could not be parsed, or a parameter is not usable: bad
-        JSON, an unknown query parameter value, or a missing required header.
+        `INVALID_REQUEST`. Bad JSON, an unusable query parameter value, or a missing required header.
       content:
         application/json:
           schema: { $ref: "#/components/schemas/ErrorEnvelope" }
 
     Unauthorized:
       description: |
-        `INVALID_API_KEY`, `API_KEY_REVOKED` or `API_KEY_EXPIRED`. There is no key, or it is not
-        usable. This response never distinguishes "no such key" from "wrong key", so a caller
-        cannot probe for valid keys.
+        `INVALID_API_KEY`, `API_KEY_REVOKED` or `API_KEY_EXPIRED`: no key, or an unusable one. It never
+        distinguishes "no such key" from "wrong key".
       content:
         application/json:
           schema: { $ref: "#/components/schemas/ErrorEnvelope" }
 
     PaymentRequired:
       description: |
-        `NOT_ENTITLED`, `INSUFFICIENT_CREDITS` or `SPEND_CAP_REACHED`. The request was
-        understood and you were permitted to make it, but it cannot be paid for. Three distinct
-        codes because the fixes differ: upgrade the plan, top up credits, or raise the Site's
-        cap.
-
-        These are 402 rather than 403 on purpose. A 403 says "you may not"; these all say "not
-        yet, and here is how to change that".
+        `NOT_ENTITLED`, `INSUFFICIENT_CREDITS` or `SPEND_CAP_REACHED`: allowed, but it cannot be paid
+        for. The fix is, in order: upgrade the plan, top up credits, or raise the Site's cap.
       content:
         application/json:
           schema: { $ref: "#/components/schemas/ErrorEnvelope" }
 
     InsufficientScope:
       description: |
-        `INSUFFICIENT_SCOPE`. The key is valid but does not carry the scope this operation
-        requires, or its creator's permissions no longer cover it.
+        `INSUFFICIENT_SCOPE`. The key lacks this operation's scope, or its creator's permissions no
+        longer cover it. Another Site's object is always 404, never this. A 403 may also be:
 
-        It is never returned for an object belonging to another Site: that case is always 404, so
-        this response never reveals that something exists.
-
-        For a key an AI agent holds, a 403 may also be `AGENT_ACCESS_DISABLED` (the organisation
-        turned agent access off) or `APPROVAL_DENIED` (a person denied this action). Neither is
-        about scope, and neither reveals anything about another Site.
-
-        On the organisation, team and settings operations a 403 may also be `FORBIDDEN`: a change
-        no scope allows, such as an AI agent changing the access of the person it acts for,
-        anything to do with ownership, or a setting only a person may change. The message says
-        what to do instead.
+        - `AGENT_ACCESS_DISABLED` - AI agent access is turned off.
+        - `APPROVAL_DENIED` - a person denied this action.
+        - `FORBIDDEN` (organisation, team, settings) - a change no scope allows, such as an AI agent
+          changing the access of the person it acts for, anything about ownership, or a setting
+          only a person may change. The message says what to do instead.
       content:
         application/json:
           schema: { $ref: "#/components/schemas/ErrorEnvelope" }
@@ -20100,52 +19950,43 @@ components:
 
     NotFound:
       description: |
-        `NOT_FOUND`. Either no such object exists, or it exists and belongs to a different Site.
-
-        **These two cases are deliberately indistinguishable, and neither ever returns 403.** A
-        403 would confirm the object exists, which would let anyone with a valid key enumerate
-        other customers' content by id. If you are certain the id is right, check you are using
-        the key for the correct Site.
+        `NOT_FOUND`. No such object, or it belongs to another Site. **The two are deliberately
+        indistinguishable and never return 403.** If the id is right, check you are using the right
+        Site's key.
       content:
         application/json:
           schema: { $ref: "#/components/schemas/ErrorEnvelope" }
 
     Conflict:
       description: |
-        `SLUG_CONFLICT`, `IDEMPOTENCY_KEY_CONFLICT`, `IDEMPOTENCY_KEY_IN_FLIGHT` or `CONFLICT`.
-        The request is valid but collides with the current state: a slug is taken, an
-        idempotency key was reused with a different body or is still in flight, or the object
-        moved while you were working on it. Read `code` to tell which, then re-read and retry.
+        The request collides with the current state. Read `code`:
 
-        On an approval-gated operation it may also be `APPROVAL_INVALID`: the `Writavo-Approval`
-        you sent is expired, used, for a different request, unknown, or what the request would do
-        has changed since it was approved. Retry without it to ask for a new approval.
-
-        On a settings, delivery or SEO operation it may be `PREREQUISITE_MISSING` (something the
-        operation needs is not set up; the message names the operation that sets it up) or
-        `FEATURE_UNAVAILABLE` (Writavo has the capability switched off; the message names the
-        free alternative). Neither did anything or charged anything.
+        - `SLUG_CONFLICT` - the slug is taken.
+        - `IDEMPOTENCY_KEY_CONFLICT` / `IDEMPOTENCY_KEY_IN_FLIGHT` - key reused with another body, or
+          still running.
+        - `CONFLICT` - the object changed under you. Re-read and retry.
+        - `APPROVAL_INVALID` - the `Writavo-Approval` is expired, used, unknown, for another request, or
+          its effect changed. Retry without it for a new approval.
+        - `PREREQUISITE_MISSING` / `FEATURE_UNAVAILABLE` (settings, delivery, SEO) - something is not set
+          up (the message names what sets it up), or Writavo has it switched off (the message names the
+          free alternative). Nothing was done or charged.
       content:
         application/json:
           schema: { $ref: "#/components/schemas/ErrorEnvelope" }
 
     PreconditionFailed:
       description: |
-        `PRECONDITION_FAILED`. Your `If-Match` did not match the current version, meaning
-        somebody edited the object since you read it. Nothing was written. Re-read, merge, and
-        retry with the new `ETag`.
+        `PRECONDITION_FAILED`. Your `If-Match` no longer matches: someone edited the object. Nothing was
+        written. Re-read, merge, and retry with the new `ETag`.
       content:
         application/json:
           schema: { $ref: "#/components/schemas/ErrorEnvelope" }
 
     ValidationFailed:
       description: |
-        `VALIDATION_FAILED`. The request parsed but the values are not acceptable. `error.fields`
-        maps each offending field to a message you can put next to the input.
-
-        Common causes: publishing without a title, slug or content; scheduling in the past; and
-        sending `status` on a create or update, which is how the API refuses to let a client
-        push content into the AI pipeline.
+        `VALIDATION_FAILED`. The values are not acceptable; `error.fields` maps each field to a message.
+        Common causes: publishing without a title, slug or content; scheduling in the past; sending
+        `status` on a create or update.
       content:
         application/json:
           schema: { $ref: "#/components/schemas/ErrorEnvelope" }
@@ -20154,10 +19995,8 @@ components:
       description: |
         `RATE_LIMIT_EXCEEDED`. Back off and honour `Retry-After`.
 
-        Limits are per key, per minute, by endpoint class. Writes are limited harder than reads
-        because they cost more to serve, and pipeline runs hardest of all because they cost real
-        money, as do the paid SEO scans and the other operations that do expensive work. The two
-        device sign-in endpoints take no key, so they are limited per IP address instead.
+        Limits are per key, per minute, by endpoint class. The two device sign-in endpoints take no key,
+        so they are limited per IP address.
 
         | Class | Endpoints | Limit |
         |---|---|---|
@@ -20167,12 +20006,10 @@ components:
         | pipeline | `POST /pipeline/runs`, `POST /pipeline/articles/{id}/requeue`, `POST /delivery/cms/push` and the seven paid SEO scans | 10 per minute |
         | auth | `POST /auth/device` and `POST /auth/device/token`, per IP address | 60 per minute |
 
-        `POST /comments` has three limits of its own on top of its class, and its 429 names the one
-        it hit in `error.limit`: `reader` (5 comments per reader in 10 minutes, by `reader_ip`),
-        `site` (300 comments per Site per hour) and `queue` (2,000 comments waiting for review).
+        `POST /comments` adds three limits, named in `error.limit` on its 429: `reader` (5 per reader in
+        10 minutes, by `reader_ip`), `site` (300 per Site per hour) and `queue` (2,000 awaiting review).
 
-        Every response carries `RateLimit-Limit`, `RateLimit-Remaining` and `RateLimit-Reset`,
-        so you can slow down before you are refused rather than after.
+        Every response carries `RateLimit-Limit`, `RateLimit-Remaining` and `RateLimit-Reset`.
       headers:
         RateLimit-Limit: { $ref: "#/components/headers/RateLimitLimit" }
         RateLimit-Remaining: { $ref: "#/components/headers/RateLimitRemaining" }
@@ -20184,9 +20021,8 @@ components:
 
     Maintenance:
       description: |
-        `MAINTENANCE`. Writes are paused, either platform wide or for your Site. Reads usually
-        keep working, and your published blog is served from cache and stays up. Retry after the
-        window given in `Retry-After`.
+        `MAINTENANCE`. Writes are paused, platform wide or for your Site. Reads usually work and your
+        published blog stays up. Retry after `Retry-After`.
       headers:
         Retry-After: { $ref: "#/components/headers/RetryAfter" }
       content:
@@ -20195,12 +20031,8 @@ components:
 
     InternalError:
       description: |
-        `INTERNAL_ERROR`. Something failed on our side. The message is deliberately generic; the
-        detail is in our logs against the `request_id` in the body, so quote it if you contact
-        support.
-
-        Safe to retry, and safer still with the same `Idempotency-Key`, which guarantees you do
-        not create a second object if the first request actually succeeded.
+        `INTERNAL_ERROR`. Our fault. Quote the `request_id` from the body if you contact support. Safe to
+        retry; send the same `Idempotency-Key` so a request that did succeed is not repeated.
       content:
         application/json:
           schema: { $ref: "#/components/schemas/ErrorEnvelope" }

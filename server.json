@@ -1,12 +1,19 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "com.writavo/cms",
-  "description": "Draft, edit, organise, schedule and publish a Writavo Site's content from any AI assistant.",
+  "title": "Writavo",
+  "description": "Your blog's CMS in any AI assistant: draft, edit, organise, schedule and publish a Writavo Site.",
+  "websiteUrl": "https://writavo.com/docs/mcp",
+  "icons": [
+    { "src": "https://writavo.com/brand/writavo-icon-64.png", "mimeType": "image/png", "sizes": ["64x64"] },
+    { "src": "https://writavo.com/brand/writavo-icon-128.png", "mimeType": "image/png", "sizes": ["128x128"] },
+    { "src": "https://writavo.com/brand/writavo-icon-512.png", "mimeType": "image/png", "sizes": ["512x512"] }
+  ],
   "repository": {
     "url": "https://github.com/SparkleOfficial/writavo-mcp-server",
     "source": "github"
   },
-  "version": "0.5.0",
+  "version": "0.6.0",
   "remotes": [
     {
       "type": "streamable-http",

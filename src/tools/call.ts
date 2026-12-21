@@ -2,6 +2,7 @@ import { apiRequest } from "../api/client.js";
 import type { McpOperation } from "../generated/operations.js";
 import { forTool, hasKey, keyKindOf, type ToolContext } from "../core/context.js";
 import { formatApiError, publishableKeyRefusal, text, toolError, type ToolResult } from "../errors.js";
+import { structuredOf } from "./output-schemas.js";
 
 export type ToolArgs = Record<string, unknown>;
 
@@ -77,6 +78,8 @@ export async function callOperation(
   operation: McpOperation,
   rawArgs: ToolArgs,
   via: CallVia = viaTool(operation),
+  /** Also return the API's object as structuredContent (the tools with an outputSchema). */
+  structured = false,
 ): Promise<ToolResult> {
   const args = rawArgs ?? {};
 
@@ -156,7 +159,8 @@ export async function callOperation(
       lines.push(`ETag ${response.etag}. Pass it as if_match on your next write to this object.`);
     }
     lines.push("", JSON.stringify(response.data, null, 2));
-    return text(lines.join("\n"));
+    const result = text(lines.join("\n"));
+    return structured ? { ...result, structuredContent: structuredOf(response.data) } : result;
   } catch (err) {
     return formatApiError(err, {
       tool: via.name,

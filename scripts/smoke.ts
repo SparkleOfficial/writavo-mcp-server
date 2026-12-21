@@ -38,7 +38,7 @@
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { dirname, join, relative } from "node:path";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
@@ -2840,7 +2840,7 @@ async function main(): Promise<void> {
     searchCatalog,
   } = await import("../src/tools/actions.js");
   const { ACTIONS: REAL_ACTIONS, ACTION_AREAS: REAL_AREAS } = await import("../src/generated/operations.js");
-  const surfaceModule = (await import(join(PACKAGE_ROOT, "scripts", "mcp-surface.mjs"))) as {
+  const surfaceModule = (await import(pathToFileURL(join(PACKAGE_ROOT, "scripts", "mcp-surface.mjs")).href)) as {
     LOCAL_TOOLS: { name: string }[];
     NEVER_ACTIONS: { what: string; why: string; next_step: string }[];
   };
@@ -2989,7 +2989,7 @@ async function main(): Promise<void> {
     const gen = generate(withFixture());
     const generatedFile = join(fixtureDir, "src", "generated", "operations.ts");
     check("the generator compiles the fixture", gen.status === 0 && existsSync(generatedFile), `${gen.status} ${gen.stderr.slice(0, 400)}`);
-    const fixtureModule = (await import(generatedFile)) as { ACTIONS: typeof REAL_ACTIONS; ACTION_AREAS: readonly string[]; OPERATIONS: typeof OPERATIONS };
+    const fixtureModule = (await import(pathToFileURL(generatedFile).href)) as { ACTIONS: typeof REAL_ACTIONS; ACTION_AREAS: readonly string[]; OPERATIONS: typeof OPERATIONS };
     FIXTURE_ACTIONS = fixtureModule.ACTIONS;
     const row = (id: string) => FIXTURE_ACTIONS.find((a) => a.operationId === id) as unknown as ActionRow | undefined;
     const ids = ["getSiteSettings", "updateSiteSettings", "inviteTeamMember", "removeTeamMember", "connectCustomDomain", "getBillingSummary", "updatePipelineConfig", "planContentGap"];
@@ -3392,6 +3392,112 @@ async function main(): Promise<void> {
     ];
     check(`no em-dash or en-dash in ${shipped.length} MCP-3 strings`, !shipped.some((s) => /[—–]/.test(s)), shipped.find((s) => /[—–]/.test(s))?.slice(0, 120) ?? "");
     await client2.close();
+  }
+
+  // -- 17. AI-apps Phase 1: identity, structured results, discovery --------------------------------
+  console.log("\n[ 17. AI-apps Phase 1: server identity, structured results, the live description ]");
+  {
+    const { serverInfo, SERVER_DESCRIPTION, SERVER_ICONS, describeServer, HOSTED_PROTOCOL_VERSIONS, STRUCTURED_TOOL_NAMES } =
+      await import("../src/core/index.js");
+    const serverJson = JSON.parse(readFileSync(join(PACKAGE_ROOT, "server.json"), "utf8")) as {
+      title?: string; description: string; icons?: { src: string; mimeType: string; sizes: string[] }[]; websiteUrl?: string;
+    };
+    const info = serverInfo();
+    check(
+      "serverInfo: name writavo, title Writavo, the package version, websiteUrl and three PNG icons on writavo.com",
+      info.name === "writavo" && info.title === "Writavo" && info.version === VERSION && info.websiteUrl === "https://writavo.com" &&
+        info.icons.length === 3 && info.icons.every((i) => i.mimeType === "image/png" && i.src.startsWith("https://writavo.com/brand/")),
+      JSON.stringify(info).slice(0, 160),
+    );
+    check(
+      `the listing line is at most 100 characters (${SERVER_DESCRIPTION.length}) and server.json says the same`,
+      SERVER_DESCRIPTION.length <= 100 && serverJson.description === SERVER_DESCRIPTION && !/[\u2014\u2013]/.test(SERVER_DESCRIPTION),
+      serverJson.description,
+    );
+    check(
+      "server.json carries the same title and icons as serverInfo",
+      serverJson.title === info.title && JSON.stringify(serverJson.icons) === JSON.stringify(SERVER_ICONS) && !!serverJson.websiteUrl,
+    );
+    const iconDir = join(PACKAGE_ROOT, "..", "..", "apps", "marketing", "public", "brand");
+    if (existsSync(iconDir)) {
+      const missing = SERVER_ICONS.filter((i) => !existsSync(join(iconDir, i.src.split("/").pop()!)));
+      check("every icon serverInfo names exists in apps/marketing/public/brand", missing.length === 0, missing.map((i) => i.src).join(", "));
+    }
+    check(
+      "the hosted protocol versions: 2026-07-28 first, then what the SDK negotiates",
+      HOSTED_PROTOCOL_VERSIONS[0] === "2026-07-28" && HOSTED_PROTOCOL_VERSIONS.includes("2025-11-25"),
+      HOSTED_PROTOCOL_VERSIONS.join(", "),
+    );
+
+    // A client sees the identity and the output schemas.
+    const server = createWritavoMcpServer({ apiKey: () => SECRET_KEY, apiBase: baseUrl, userAgent: USER_AGENT, host: "remote" });
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: "writavo-mcp-smoke-p1", version: "1.0.0" });
+    await Promise.all([server.connect(serverSide), client.connect(clientSide)]);
+    const seen = client.getServerVersion();
+    check("initialize: the client sees title, icons and websiteUrl", seen?.title === "Writavo" && (seen?.icons?.length ?? 0) === 3 && !!seen?.websiteUrl);
+    const tools = (await client.listTools()).tools;
+    const withSchema = tools.filter((t) => t.outputSchema).map((t) => t.name).sort();
+    check(
+      `outputSchema on exactly the structured tools (${STRUCTURED_TOOL_NAMES.length})`,
+      JSON.stringify(withSchema) === JSON.stringify([...STRUCTURED_TOOL_NAMES].sort()),
+      withSchema.join(", "),
+    );
+
+    // A structured read: the API object as structuredContent, the text block kept, keys redacted in both.
+    stub.reset();
+    stub.respond = () => ({
+      status: 200,
+      body: { ok: true, data: { id: "site-1", name: "Smoke Site", domain: "smoke.example", leaked: `wv_sk_${"Z".repeat(30)}`, unknown_new_field: true } },
+    });
+    const site = await client.callTool({ name: "get_site_info", arguments: {} });
+    const sc = site.structuredContent as Record<string, unknown> | undefined;
+    check(
+      "get_site_info: structuredContent is the API's object (extra fields kept) and the text block is still there",
+      !site.isError && sc?.name === "Smoke Site" && sc?.unknown_new_field === true && bodyOf(site as never).includes("Smoke Site"),
+      JSON.stringify(sc).slice(0, 160),
+    );
+    check(
+      "a key in an API answer is redacted in structuredContent as well as in the text",
+      sc?.leaked === "wv_sk_REDACTED" && !bodyOf(site as never).includes("Z".repeat(30)),
+      String(sc?.leaked),
+    );
+    stub.respond = () => ({ status: 200, body: { ok: true, data: { items: [{ id: "a1", status: "draft", title: "One" }], next_cursor: null } } });
+    const listed = await client.callTool({ name: "list_articles", arguments: { limit: 1 } });
+    check(
+      "list_articles: items and next_cursor as structuredContent",
+      !listed.isError && Array.isArray((listed.structuredContent as { items?: unknown[] })?.items) &&
+        (listed.structuredContent as { next_cursor?: unknown }).next_cursor === null,
+    );
+    stub.respond = () => ({ status: 403, body: { ok: false, error: { code: "INSUFFICIENT_SCOPE", message: "no" } } });
+    const refused = await client.callTool({ name: "get_usage", arguments: {} });
+    check("an error from a structured tool stays a plain tool error (no schema failure)", refused.isError === true && !refused.structuredContent);
+    stub.respond = () => ({ status: 200, body: { ok: true, data: null } });
+    const empty = await client.callTool({ name: "get_pipeline_status", arguments: { id: "run-1" } });
+    check("a success with no object still validates (an empty structuredContent)", !empty.isError && typeof empty.structuredContent === "object");
+    const sites = await client.callTool({ name: "list_sites", arguments: {} });
+    stub.respond = () => ({ status: 200, body: { ok: true, data: { id: "site-1", name: "Smoke Site" } } });
+    const sites2 = await client.callTool({ name: "list_sites", arguments: {} });
+    check(
+      "list_sites: { sites: [...] } as structuredContent",
+      Array.isArray((sites2.structuredContent as { sites?: unknown[] })?.sites) && (sites.isError === true || !!sites.structuredContent),
+      JSON.stringify(sites2.structuredContent).slice(0, 120),
+    );
+    await client.close();
+
+    // The live description the discovery documents and the docs generator are built from.
+    const live = await describeServer();
+    check(
+      `describeServer() reads the same ${tools.length} tools a client lists, with the identity and instructions`,
+      live.tools.length === tools.length && live.tools.every((t, i) => t.name === tools[i]!.name) &&
+        live.serverInfo.title === "Writavo" && live.instructions.length > 0 && live.resources.length > 0 && live.prompts.length > 0,
+      `${live.tools.length} vs ${tools.length}`,
+    );
+    const discoverySource = readFileSync(join(PACKAGE_ROOT, "src", "core", "discovery.ts"), "utf8");
+    check(
+      "describeServer never calls client.listTools() (Ajv code generation, refused in a Worker)",
+      !/client\.listTools\(/.test(discoverySource.replace(/\/\/.*$/gm, "").replace(/\/\*[\s\S]*?\*\//g, "")),
+    );
   }
 
   await stub.close();

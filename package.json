@@ -1,6 +1,6 @@
 {
   "name": "@writavo/mcp-server",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "private": true,
   "mcpName": "com.writavo/cms",
   "description": "MCP server for the Writavo Content API, hosted at https://mcp.writavo.com/mcp (Streamable HTTP, OAuth sign-in in the browser, nothing to install): import an existing blog, and draft, edit, organise, schedule and publish a Site's content from any AI assistant, with tools generated from the published OpenAPI specification. This workspace package is private: the hosted server bundles its ./core export.",
