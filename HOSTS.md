@@ -6,15 +6,17 @@ User-Agent only; an app it cannot tell gets exactly the surface of every other a
 
 | | Every other app | Claude | ChatGPT | ChatGPT, direct-actions switch on |
 |---|---|---|---|---|
-| Tools a model is offered | 54 | 53 | 53 | 70 |
+| Tools a model is offered | 128 | 127 | 127 | 144 |
 | Screen-only tools (MCP Apps visibility app; listed to the in-chat screen, never the model) | 3 | 3 | 3 | 3 |
-| Actions search can return | 193 | 188 | 184 | 20 (as tools) |
-| Instructions (characters) | 5992 | 5969 | 6215 | 6251 |
+| Actions search can return | 230 | 225 | 221 | 20 (as tools) |
+| Instructions (characters) | 5965 | 5942 | 6188 | 6224 |
 
 ## Tools
 
 | Tool | Every other app | Claude | ChatGPT | ChatGPT, direct-actions switch on |
 |---|---|---|---|---|
+| `add_rank_tracking_keywords` | listed | listed | listed | listed |
+| `brand_lookup` | listed | listed | listed | listed |
 | `cancel_article_schedule` | listed | listed, destructive | listed, destructive | listed, destructive |
 | `card_approval` | screen only | screen only | screen only | screen only |
 | `card_page` | screen only | screen only | screen only | screen only |
@@ -24,6 +26,7 @@ User-Agent only; an app it cannot tell gets exactly the surface of every other a
 | `create_category` | listed | listed | listed | listed |
 | `create_entry` | listed | listed | listed | listed |
 | `create_plan_item` | not offered | not offered | not offered | listed |
+| `create_rank_tracker` | listed | listed | listed | listed |
 | `create_redirect` | not offered | not offered | not offered | listed |
 | `create_tag` | listed | listed | listed | listed |
 | `delete_article` | listed | listed | listed | listed |
@@ -31,50 +34,119 @@ User-Agent only; an app it cannot tell gets exactly the surface of every other a
 | `delete_category` | listed | listed | listed | listed |
 | `delete_entry` | listed | listed | listed | listed |
 | `delete_media` | listed | listed | listed | listed |
+| `delete_rank_tracker` | listed | listed | listed | listed |
+| `delete_report` | listed | listed | listed | listed |
+| `delete_report_template` | listed | listed | listed | listed |
+| `delete_site_audit` | listed | listed | listed | listed |
 | `delete_tag` | listed | listed | listed | listed |
+| `estimate_ai_visibility_cost` | listed | listed | listed | listed |
+| `estimate_rank_tracker_cost` | listed | listed | listed | listed |
+| `explore_prompt` | listed | listed | listed | listed |
+| `export_ai_visibility_data` | listed | listed | listed | listed |
+| `find_serp_competitors` | listed | listed | listed | listed |
+| `generate_ai_visibility_prompts` | listed | listed | listed | listed |
+| `get_ai_visibility_answer` | listed | listed | listed | listed |
+| `get_ai_visibility_results` | listed | listed | listed | listed |
+| `get_ai_visibility_run` | listed | listed | listed | listed |
+| `get_ai_visibility_sources` | listed | listed | listed | listed |
+| `get_ai_visibility_tracker` | listed | listed | listed | listed |
+| `get_ai_visibility_trend` | listed | listed | listed | listed |
 | `get_analytics_setup` | not offered | not offered | not offered | listed |
 | `get_api_docs` | listed | listed | listed | listed |
 | `get_article` | listed | listed | listed | listed |
+| `get_audit_issues` | listed | listed | listed | listed |
+| `get_audit_pages` | listed | listed | listed | listed |
+| `get_audit_status` | listed | listed | listed | listed |
 | `get_author` | listed | listed | listed | listed |
+| `get_backlinks_overview` | listed | listed | listed | listed |
+| `get_backlinks_profile` | listed | listed | listed | listed |
 | `get_billing_summary` | not offered | not offered | not offered | listed |
+| `get_business_profile` | listed | listed | listed | listed |
+| `get_business_reviews` | listed | listed | listed | listed |
+| `get_business_updates` | listed | listed | listed | listed |
 | `get_category` | listed | listed | listed | listed |
 | `get_content_type` | listed | listed | listed | listed |
 | `get_content_types` | listed | listed | listed | listed |
 | `get_delivery` | not offered | not offered | not offered | listed |
+| `get_domain_overview` | listed | listed | listed | listed |
+| `get_domain_top_pages` | listed | listed | listed | listed |
 | `get_entry` | listed | listed | listed | listed |
+| `get_google_analytics_measurement_health` | listed | listed | listed | listed |
+| `get_google_analytics_report` | listed | listed | listed | listed |
+| `get_google_business_questions` | listed | listed | listed | listed |
+| `get_keyword_metrics` | listed | listed | listed | listed |
 | `get_knowledge_profile` | not offered | not offered | not offered | listed |
+| `get_local_rank_grid_results` | listed | listed | listed | listed |
+| `get_local_rank_tracker` | listed | listed | listed | listed |
+| `get_local_serp_results` | listed | listed | listed | listed |
 | `get_media` | listed | listed | listed | listed |
 | `get_pipeline_config` | not offered | not offered | not offered | listed |
 | `get_pipeline_queue` | listed | listed | listed | listed |
 | `get_pipeline_status` | listed | listed | listed | listed |
+| `get_rank_tracker` | listed | listed | listed | listed |
+| `get_rank_tracker_results` | listed | listed | listed | listed |
+| `get_rank_tracker_run` | listed | listed | listed | listed |
+| `get_ranked_keywords` | listed | listed | listed | listed |
+| `get_referring_domains` | listed | listed | listed | listed |
+| `get_report` | listed | listed | listed | listed |
+| `get_search_console_performance` | listed | listed | listed | listed |
+| `get_search_opportunities` | listed | listed | listed | listed |
+| `get_seo_budget` | listed | listed | listed | listed |
 | `get_seo_overview` | not offered | not offered | not offered | listed |
+| `get_serp_results` | listed | listed | listed | listed |
+| `get_site_context` | listed | listed | listed | listed |
 | `get_site_info` | listed | listed | listed | listed |
 | `get_site_overview` | not offered | not offered | not offered | listed |
 | `get_site_settings` | not offered | not offered | not offered | listed |
+| `get_striking_distance` | listed | listed | listed | listed |
 | `get_tag` | listed | listed | listed | listed |
 | `get_usage` | listed | listed | listed | listed |
 | `get_visitor_analytics` | not offered | not offered | not offered | listed |
 | `import_content` | listed | listed, destructive | listed, destructive | listed, destructive |
+| `inspect_urls` | listed | listed | listed | listed |
 | `list_articles` | listed | listed | listed | listed |
 | `list_authors` | listed | listed | listed | listed |
+| `list_business_categories` | listed | listed | listed | listed |
 | `list_categories` | listed | listed | listed | listed |
 | `list_comments` | not offered | not offered | not offered | listed |
 | `list_content_gaps` | not offered | not offered | not offered | listed |
 | `list_entries` | listed | listed | listed | listed |
 | `list_media` | listed | listed | listed | listed |
 | `list_pipeline_runs` | listed | listed | listed | listed |
+| `list_rank_trackers` | listed | listed | listed | listed |
+| `list_report_templates` | listed | listed | listed | listed |
+| `list_reports` | listed | listed | listed | listed |
+| `list_saved_keywords` | listed | listed | listed | listed |
+| `list_site_audits` | listed | listed | listed | listed |
 | `list_sites` | listed | listed | listed | listed |
 | `list_tags` | listed | listed | listed | listed |
 | `list_team_members` | not offered | not offered | not offered | listed |
 | `list_tracked_keywords` | not offered | not offered | not offered | listed |
+| `pin_rank_tracking_keywords` | listed | listed, destructive | listed, destructive | listed, destructive |
 | `publish_article` | listed | listed, destructive | listed, destructive | listed, destructive |
 | `publish_entry` | listed | listed, destructive | listed, destructive | listed, destructive |
 | `read_writavo_action` | listed | listed | listed | hidden, refused |
+| `remove_rank_tracking_keywords` | listed | listed, destructive | listed, destructive | listed, destructive |
+| `remove_saved_keywords` | listed | listed, destructive | listed, destructive | listed, destructive |
+| `research_ai_visibility_prompts` | listed | listed | listed | listed |
+| `research_keywords` | listed | listed | listed | listed |
+| `run_ai_visibility_check` | listed | listed | listed | listed |
+| `run_local_rank_grid` | listed | listed | listed | listed |
+| `run_rank_tracker` | listed | listed | listed | listed |
+| `run_site_audit` | listed | listed | listed | listed |
 | `run_writavo_action` | listed | listed | listed | hidden, refused |
+| `save_ai_visibility_tracker` | listed | listed, destructive | listed, destructive | listed, destructive |
+| `save_keywords` | listed | listed, destructive | listed, destructive | listed, destructive |
+| `save_report` | listed | listed, destructive | listed, destructive | listed, destructive |
+| `save_report_template` | listed | listed | listed | listed |
 | `schedule_article` | listed | listed, destructive | listed, destructive | listed, destructive |
 | `schedule_entry` | listed | listed, destructive | listed, destructive | listed, destructive |
+| `search_local_businesses` | listed | listed | listed | listed |
+| `search_serp_locations` | listed | listed | listed | listed |
 | `search_writavo_actions` | listed | listed | listed | hidden, refused |
+| `set_ai_visibility_schedule` | listed | listed, destructive | listed, destructive | listed, destructive |
 | `start_plan_purchase` | listed | hidden, refused | hidden, refused | hidden, refused |
+| `submit_indexnow_urls` | listed | listed, destructive | listed, destructive | listed, destructive |
 | `track_keyword` | not offered | not offered | not offered | listed |
 | `trigger_pipeline_run` | listed | listed | listed | listed |
 | `unpublish_article` | listed | listed | listed | listed |
@@ -87,6 +159,8 @@ User-Agent only; an app it cannot tell gets exactly the surface of every other a
 | `update_knowledge_profile` | not offered | not offered | not offered | listed |
 | `update_media` | listed | listed, destructive | listed, destructive | listed, destructive |
 | `update_pipeline_config` | not offered | not offered | not offered | listed |
+| `update_rank_tracker` | listed | listed, destructive | listed, destructive | listed, destructive |
+| `update_site_context` | listed | listed, destructive | listed, destructive | listed, destructive |
 | `update_site_settings` | not offered | not offered | not offered | listed |
 | `update_tag` | listed | listed, destructive | listed, destructive | listed, destructive |
 | `upload_media` | listed | listed | listed | listed |
@@ -122,5 +196,5 @@ User-Agent only; an app it cannot tell gets exactly the surface of every other a
 - Instructions: 4 edits.
 - Arguments: import_content (upload).
 - Prompts: migrate-content.
-- Tool results: 8 billing edits (no upgrade, top-up or billing link; one pricing link behind the switch), the import upload replies give an address and a header (never a command), and internal error text is withheld.
+- Tool results: 11 billing edits (no upgrade, top-up or billing link; one pricing link behind the switch), the import upload replies give an address and a header (never a command), and internal error text is withheld.
 - API reference: 5 edits, and every section or line naming a hidden tool or action is left out.

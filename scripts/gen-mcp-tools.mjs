@@ -165,9 +165,14 @@ function finish(operation) {
       ? "call again with the same arguments plus approval_id"
       : "call run_writavo_action again with the same operation_id and arguments plus approval_id";
   const whenLine = approvalWhen ? ` ${approvalWhen.replace(/\.$/, "")}.` : "";
+  // A conditional approval (x-writavo-approval-when) is not asked every time, so it must not read as
+  // if it were: "always needs approval" followed by "asked only when" leaves a model unsure whether
+  // to call at all.
   const description = approval
     ? approvalMode === "always"
-      ? `${operation.description} APPROVAL: when an AI assistant calls this it always needs a person's approval first: the first call returns a link for them instead of acting; after they approve, ${retry}.${whenLine}`
+      ? approvalWhen
+        ? `${operation.description} APPROVAL: when an AI assistant calls this, a person may have to approve it first.${whenLine} Then the first call returns a link for them instead of acting; after they approve, ${retry}.`
+        : `${operation.description} APPROVAL: when an AI assistant calls this it always needs a person's approval first: the first call returns a link for them instead of acting; after they approve, ${retry}.`
       : `${operation.description} APPROVAL: when the organisation requires it, the first call returns a link for a person to approve instead of acting; after they approve, ${retry}.${whenLine}`
     : operation.description;
   return { ...operation, description, approval, approvalMode, approvalKind, approvalWhen, annotations };
@@ -273,6 +278,13 @@ export interface McpOperation {
   readOnly: boolean;
   confirm: boolean;
   confirmReason: ConfirmReason;
+  /**
+   * \`x-mcp-confirm: server\`: the API decides when a person must approve this (an AI agent's SEO
+   * lookup just runs against the plan's quotas, unless the customer set a cap on its connection;
+   * past it, and for jobs and growing schedules, the API answers with an approval link). The tool
+   * therefore does not ask first.
+   */
+  serverConfirms: boolean;
   /** The API requires an Idempotency-Key. The client generates one per call. */
   idempotency: boolean;
   /** The API accepts If-Match, so the tool takes an optional if_match argument. */
@@ -317,7 +329,7 @@ export const REFUSALS: McpRefusal[] = ${json(refusals)};
 
 /**
  * THE ACTIONS CATALOG (MCP-3 decision 5). Every operation an assistant may reach that is not an
- * individual tool: settings, delivery, SEO, outreach, the team, billing, insights, formats and
+ * individual tool: settings, delivery, SEO, the team, billing, insights, formats and
  * prompts, and the pipeline's configuration and content plan. search_writavo_actions ranks these;
  * run_writavo_action runs exactly these and nothing else.
  */

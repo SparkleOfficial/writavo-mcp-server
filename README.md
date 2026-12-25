@@ -74,13 +74,13 @@ not apply to it. Prefer the sign-in.
 When you connect, Writavo shows which assistant is asking and where it will send you back, the
 Sites to connect, and what it may do. One row per area (articles; content types and entries;
 categories, tags and authors; media; the AI pipeline; Site settings and design; publishing and
-domains; SEO; outreach contacts; reader comments; the team and organisation; billing; reports and
+domains; SEO; reader comments; the team and organisation; billing; reports and
 logs), and for each you choose No access, Read, or Read and write ("Read, plan and run" for the
-pipeline, which spends credits; "Read and moderate" for reader comments; outreach contacts and
-reports are read only). The choices start from
+pipeline, which spends credits; "Read and moderate" for reader comments; reports are read only).
+The choices start from
 your organisation's default, which is Read and write for content, media and Site settings and Read
-for everything else, except outreach contacts and reader comments: those carry other people's
-names and email addresses, so they are off unless you choose them. The connection is an ordinary
+for everything else, except reader comments: those carry readers' email addresses, so they are off
+unless you choose them. The connection is an ordinary
 Writavo key for each Site it reaches, limited to those permissions, named after the app ("Claude Code (hosted MCP)").
 You can see every connected assistant, what it called, and revoke it, at
 <https://app.writavo.com/settings/agents>.
@@ -107,7 +107,7 @@ hand:
 - **Import.** `import_content` brings an existing blog in (below).
 - **Everything else, as actions.** Site settings and the knowledge profile, the organisation,
   article formats and AI prompts, the pipeline's configuration and content plan, delivery and
-  domains, SEO, outreach, visitor analytics and its install check, reader comments, the team and
+  domains, SEO, visitor analytics and its install check, reader comments, the team and
   roles, billing, and insights and logs are not separate tools. `search_writavo_actions` takes a few words ("invite a team member", "custom domain") and
   returns the matching operations, each with its input schema, the scope it needs, and whether it
   asks first, needs approval or costs money, and which runner to use. `read_writavo_action` runs a
@@ -200,8 +200,7 @@ Some things are not reachable from an assistant at all, whatever scopes the key 
 - **API keys.** A server that can mint a secret key is a server whose compromise mints secret keys.
 - **Webhooks.** An assistant that can repoint delivery URLs can quietly redirect your event stream.
 - **The AI agent controls, approving its own requests, payment details, plan changes, ownership,
-  deleting a Site or the organisation, the outreach policy and mailbox, and CMS or Bing
-  credentials.** `get_api_docs` (section `tools`) gives the dashboard link a person uses for each.
+  deleting a Site or the organisation, and CMS or Bing credentials.** `get_api_docs` (section `tools`) gives the dashboard link a person uses for each.
 
 All of these stay in the dashboard.
 

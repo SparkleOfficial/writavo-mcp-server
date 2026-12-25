@@ -34,7 +34,6 @@ export const SCOPE_SCREEN: Record<string, string> = {
   "integrations:write": "Publishing and domains, Read and write (only if you may manage integrations)",
   "seo:read": "SEO, Read",
   "seo:write": "SEO, Read and write (scans spend credits)",
-  "outreach:read": "Outreach contacts, Read (off unless you choose it)",
   "team:read": "Team and organisation, Read",
   "team:write": "Team and organisation, Read and write",
   "roles:write": "Team and organisation, Read and write (only if you may edit roles)",

@@ -347,6 +347,10 @@ export { applyEdits };
  *   schedule_*                a later publish, or a change to when it goes out
  *   cancel_article_schedule   a cancel
  *   import_content            an entry with the same ref, slug or external_id replaces the stored one
+ *   remove_*, set_*, pin_*    a removal or a settings write
+ *   save_*                    replaces what is stored when it already exists (save_report by report_id,
+ *                             save_keywords with tag_mode: replace); save_report_template only creates
+ *   submit_indexnow_urls      a send
  * The direct-action tools get the same rule from their method (directActionAnnotations).
  */
 const OVERWRITES = [
@@ -362,6 +366,17 @@ const OVERWRITES = [
   "schedule_entry",
   "cancel_article_schedule",
   "import_content",
+  // The SEO suite (merged 25 Dec 2026): settings writes, removals, a replace-by-id and a send.
+  "update_rank_tracker",
+  "pin_rank_tracking_keywords",
+  "remove_rank_tracking_keywords",
+  "remove_saved_keywords",
+  "save_ai_visibility_tracker",
+  "set_ai_visibility_schedule",
+  "update_site_context",
+  "save_keywords",
+  "save_report",
+  "submit_indexnow_urls",
 ] as const;
 
 export const HOST_ANNOTATION_ADDS: Record<ShapedHost, Readonly<Record<string, { destructiveHint?: boolean }>>> = {
@@ -408,6 +423,28 @@ export const HOST_RESULT_EDITS: Record<ShapedHost, readonly Edit[]> = {
     ["\n- Top up credits: https://app.writavo.com/billing", ""],
     ["\n- Your spend cap: https://app.writavo.com/billing", ""],
     ["\n- Add a payment method: https://app.writavo.com/billing", ""],
+    // The SEO suite's plan quotas: say which limit and when it resets, never which plan is larger.
+    [" On the SEO suite (every `/seo/...` route) it is a 403: the plan does not include SEO through the API and AI agents, and `error.data.available_on` names the cheapest plan that does. Tell the person; the dashboard's own SEO tools still work on their plan.", " On the SEO suite it means the plan does not include SEO through AI agents; the dashboard's own SEO tools still work."],
+    ["Otherwise the fix is a larger plan: tell the person, who compares plans in Billing.", "Otherwise tell the person which limit was reached; nothing about it can be changed from here."],
+    ["\n- Your plan's SEO quotas: https://app.writavo.com/billing", ""],
+  ],
+};
+
+/**
+ * The same for the sentences the API writes itself, which carry a plan's name or a link and so
+ * cannot be matched as fixed text (supabase/functions/_shared/apiRouter.ts, seo-api/policy.ts,
+ * seo/quota.ts, seo/features.ts). Claude is not offered start_plan_purchase, so it is given the
+ * page instead; ChatGPT is told the limit and nothing about a larger plan (D5).
+ */
+export const HOST_RESULT_PATTERNS: Record<ShapedHost, readonly (readonly [RegExp, string])[]> = {
+  claude: [[/\bwith start_plan_purchase\b/g, "at https://app.writavo.com/billing"]],
+  chatgpt: [
+    [/, or a person upgrades the plan with start_plan_purchase(?=\.)/g, ""],
+    [/, or upgrade your plan(?: for more)?(?=\.)/g, ""],
+    [/; [^.;\n]+ does\. A person can compare plans with start_plan_purchase\./g, "."],
+    [/ A person can compare plans with start_plan_purchase\./g, ""],
+    [/ is available on [^.\n]+\. (?:A person can upgrade at \S+|Upgrade on Billing\.)/g, " is not included in the organisation's plan."],
+    [/ are included on the [^.\n]+ plan\./g, " are not included in the organisation's plan."],
   ],
 };
 
@@ -452,6 +489,7 @@ export function shapeResult<R extends TextResult>(host: ShapedHost | null, resul
   const content = result.content.map((block) => {
     if (block.type !== "text" || typeof block.text !== "string") return block;
     let t = applyEdits(block.text, [...HOST_IMPORT_RESULT_EDITS, ...HOST_RESULT_EDITS[host]]);
+    for (const [pattern, to] of HOST_RESULT_PATTERNS[host]) t = t.replace(pattern, to);
     t = scrubInternal(t);
     if (host === "chatgpt" && (t.includes(CHATGPT_NOT_ENTITLED) || t.includes(CHATGPT_NO_CREDITS))) limitMoment = true;
     return { ...block, text: t };

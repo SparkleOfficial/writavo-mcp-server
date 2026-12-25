@@ -102,30 +102,14 @@ next step: `409 PREREQUISITE_MISSING` names the operation that sets up what is m
 **Never try these; give the person the page instead:** the AI agent switch, approvals and default
 permissions (https://app.writavo.com/settings/agents), card details
 (https://app.writavo.com/billing?action=add-card), plan changes (`start_plan_purchase`),
-ownership and the person's own access (https://app.writavo.com/team), the outreach policy and
-mailbox (https://app.writavo.com/outreach), CMS and Bing credentials (the `connect_url` the
-connect operation returns), deleting a Site, and API keys and webhooks.
+ownership and the person's own access (https://app.writavo.com/team), CMS and Bing credentials
+(the `connect_url` the connect operation returns), deleting a Site, and API keys and webhooks.
 
-## Links: exchanges, offers and what the articles link to
+## Links: what the articles link to
 
 All free, and nothing about a link is typed in: Writavo reads the Site's own links from its
-published articles (within minutes of a publish, an edit or an import) and the other side from the
-partner's page.
+published articles (within minutes of a publish, an edit or an import). Guide: https://writavo.com/docs/links.md
 
-- **Somebody offered a link, a guest post or a swap.** `inspectLinkProspect` with the page they
-  named: does it load, is it hidden from search engines, how many other sites does it link to, does
-  it already link to the Site, does the Site already link to it. It cannot measure authority or spam
-  score (those need a paid link index) and says so in `not_measured`; tell the person that, do not
-  guess a score.
-- **They agreed.** `createLinkExchange` with `their_page_url` (or just `partner_domain`), and for
-  the record `kind` (`swap`, `guest_post`, `paid`, `other`), `contact` and `note`. Put the
-  link in the article with `update_article`; the exchange finds it by itself. `checkLinkExchange`
-  reads their page now; every open exchange is also re-read weekly.
-- **Is anybody not holding up their side?** `listLinkExchanges` with `needs_attention=true`:
-  `their_link_removed`, `their_link_nofollow`, `waiting_on_them`. `our_link.followed` says
-  whether the Site's own side passes ranking credit. `getLinkExchange` returns one deal with its
-  `history`: recorded, agreed, their link first seen, turned nofollow, removed. Guide:
-  https://writavo.com/docs/links.md
 - **Who does the Site link to, and who links back?** `listOutboundLinkDomains` (add
   `reciprocal=true`), then `listOutboundLinks` for one site.
 - **Show me the links.** `listArticleLinks` is every link in the published articles with its

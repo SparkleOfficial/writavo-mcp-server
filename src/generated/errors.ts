@@ -84,7 +84,7 @@ export const ERROR_CATALOG: ErrorEntry[] = [
     "code": "FORBIDDEN",
     "http": "403",
     "meaning": "Refused for a reason no scope would change: a key that may not extend itself, an OAuth sign-in not started by Writavo's MCP server, an AI agent changing the access of the person it acts for, anything to do with ownership, or a setting only a person may change. The message says which and what to do instead.",
-    "action": "Read the message: it names the reason and what to do instead, and no scope or retry changes it. On the team and permission operations it means an AI agent tried to change the access of the person it acts for, or something to do with ownership, or a change the caller's own role does not allow: a person makes that change at https://app.writavo.com/team. On a setting only a person may change (the AI agent controls, the outreach policy) a person does it in the dashboard at the page the message names. On `POST /auth/key/extend` the key is not one that may extend itself (only a live key from a device or AI-assistant sign-in can), its creator can no longer manage API keys, or AI agent access is off; signing in again gets a fresh key. On `POST /auth/device` it means `flow` was set to `oauth`, which only Writavo's hosted MCP server may do: leave `flow` out.",
+    "action": "Read the message: it names the reason and what to do instead, and no scope or retry changes it. On the team and permission operations it means an AI agent tried to change the access of the person it acts for, or something to do with ownership, or a change the caller's own role does not allow: a person makes that change at https://app.writavo.com/team. On a setting only a person may change (the AI agent controls) a person does it in the dashboard at the page the message names. On `POST /auth/key/extend` the key is not one that may extend itself (only a live key from a device or AI-assistant sign-in can), its creator can no longer manage API keys, or AI agent access is off; signing in again gets a fresh key. On `POST /auth/device` it means `flow` was set to `oauth`, which only Writavo's hosted MCP server may do: leave `flow` out.",
     "links": [
       {
         "label": "The team and roles",
@@ -141,7 +141,7 @@ export const ERROR_CATALOG: ErrorEntry[] = [
     "code": "NOT_ENTITLED",
     "http": "402",
     "meaning": "Your plan does not include this AI pipeline capability. Upgrade. CMS capabilities are on every plan and never return this.",
-    "action": "Your plan does not include this capability. Upgrading is the only fix; topping up credits will not help. This is answered before the credit check, so it tells you nothing about your balance.",
+    "action": "Your plan does not include this capability. Upgrading is the only fix; topping up credits will not help. This is answered before the credit check, so it tells you nothing about your balance. On the SEO suite (every `/seo/...` route) it is a 403: the plan does not include SEO through the API and AI agents, and `error.data.available_on` names the cheapest plan that does. Tell the person; the dashboard's own SEO tools still work on their plan.",
     "links": [
       {
         "label": "Plans and upgrades",
@@ -312,6 +312,18 @@ export const ERROR_CATALOG: ErrorEntry[] = [
       {
         "label": "The rate limit classes",
         "url": "https://writavo.com/docs/rate-limits"
+      }
+    ]
+  },
+  {
+    "code": "LIMIT_REACHED",
+    "http": "429",
+    "meaning": "A plan quota is used up: an SEO suite monthly quota (keyword searches, domain lookups, Prompt Explorer answers, brand lookups, prompt research; Retry-After is the reset), a tracked amount at the plan's number (tracked keywords, AI prompts, competitors, pages per audit), or a tracker already checked in its check interval. error.data names the limit, used, included and resets_at. Wait for the reset or upgrade the plan; no card or top-up changes it.",
+    "action": "A plan quota is used up, and no top-up or card changes it: SEO features are not priced in credits. `error.data` names the `limit`, what is `used` and `included`, and when it `resets_at`. A monthly SEO quota (keyword searches, domain lookups, Prompt Explorer answers, brand lookups, prompt research) comes back on its own at the reset, which `Retry-After` gives in seconds; do not retry before then. A tracked amount at the plan's number (tracked keywords, AI prompts, competitors, pages per audit) frees up when some are removed or paused. `limit: weekly_check` means the tracker was already checked in its check interval and the next check can run on `resets_at`. Otherwise the fix is a larger plan: tell the person, who compares plans in Billing. `GET /seo/budget` shows every quota.",
+    "links": [
+      {
+        "label": "Your plan's SEO quotas",
+        "url": "https://app.writavo.com/billing"
       }
     ]
   },

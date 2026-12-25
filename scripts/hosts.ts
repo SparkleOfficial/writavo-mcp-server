@@ -10,6 +10,8 @@
  *     from the code BEFORE any host shaping existed (21 Dec 2026, packages/mcp 435e871). Every
  *     unknown app's surface (no User-Agent, curl, a made-up client) must equal it byte for byte.
  *     Nobody regenerates that file: if it has to change, the surface changed for everyone.
+ *     It was rewritten once, on 25 Dec 2026, when the SEO suite (API 1.10.0) was merged in and did
+ *     change the surface for everyone: delete it, run with --baseline, and review the whole diff.
  *   - Claude's and ChatGPT's surfaces are byte-stable: they must equal their committed snapshots
  *     (scripts/fixtures/hosts/claude.json, chatgpt.json). A change is made with --write, on purpose,
  *     and shows in review as a diff of what that app sees.
@@ -390,6 +392,13 @@ function checkShaped(host: ShapedHost, surface: Record<string, unknown>, label: 
   const tools = surface.tools as { name: string; annotations?: Record<string, unknown> }[];
   const notDestructive = Object.keys(HOST_ANNOTATION_ADDS[host]).filter((t) => tools.find((x) => x.name === t)?.annotations?.destructiveHint !== true);
   check(`${label}: every update, publish, schedule, cancel and overwrite is destructiveHint: true`, notDestructive.length === 0, notDestructive.join(", "));
+  // By name as well as by the list, so a tool added later cannot be left off it unnoticed.
+  const CREATES_ONLY = new Set(["save_report_template"]);
+  const unlisted = tools
+    .filter((t) => /^(update|delete|remove|set|pin|publish|unpublish|schedule|cancel|save|submit)_/.test(t.name) && !CREATES_ONLY.has(t.name))
+    .filter((t) => t.annotations?.readOnlyHint !== true && t.annotations?.destructiveHint !== true)
+    .map((t) => t.name);
+  check(`${label}: no overwriting, removing or sending tool is missing destructiveHint`, unlisted.length === 0, unlisted.join(", "));
   const unannotated = tools.filter((t) => ["readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint"].some((k) => typeof t.annotations?.[k] !== "boolean"));
   check(`${label}: every tool carries all four annotation hints`, unannotated.length === 0, unannotated.map((t) => t.name).join(", "));
   const dashed = textsOf(surface).filter((t) => DASHES.test(t));
@@ -447,6 +456,25 @@ function checkResults(): void {
   check("ChatGPT: no pricing link on an ordinary answer", ordinary.content.length === 1);
   check("Claude: a NOT_ENTITLED answer keeps its words", JSON.stringify(shapeResult("claude", notEntitled)) === JSON.stringify(notEntitled));
   check("Unknown app: a NOT_ENTITLED answer is untouched", shapeResult(null, notEntitled) === notEntitled);
+
+  // The SEO suite's refusals (0187): the API's own sentences name plans and prices links.
+  const SEO_REFUSALS: [string, string, number][] = [
+    ["LIMIT_REACHED", "This plan's keyword searches for the month are used (50 of 50). More on 1 Jan, or a person upgrades the plan with start_plan_purchase.", 429],
+    ["LIMIT_REACHED", "You have used 50 of 50 keyword searches this month. More on 1 Jan, or upgrade your plan.", 429],
+    ["LIMIT_REACHED", "Your plan tracks 100 keywords. Remove some, or upgrade your plan for more.", 429],
+    ["LIMIT_REACHED", "Claude and Perplexity are included on the Scale plan. Remove them, or upgrade your plan.", 429],
+    ["NOT_ENTITLED", "SEO through the API and AI agents is available on Growth. A person can upgrade at https://app.writavo.com/billing", 403],
+    ["NOT_ENTITLED", "Mobile and city rank tracking is available on Growth. Upgrade on Billing.", 403],
+    ["NOT_ENTITLED", "Your plan does not include AI article generation; Starter does. A person can compare plans with start_plan_purchase.", 402],
+  ];
+  const asText = (r: { content: { text?: string }[] }) => r.content.map((c) => c.text).join("\n");
+  for (const [code, message, status] of SEO_REFUSALS) {
+    const answer = formatApiError(new WritavoApiError(code, message, status, undefined, "req_hosts2"), { tool: "research_keywords" });
+    const chatgpt = asText(shapeResult("chatgpt", answer));
+    check(`ChatGPT: "${message.slice(0, 48)}..." sells nothing`, !/upgrad|larger plan|cheapest plan|available_on|compares? plans|start_plan_purchase|writavo\.com\/billing|\b(?:Starter|Growth|Scale)\b/i.test(chatgpt) && chatgpt.includes("req_hosts2"), chatgpt);
+    const claude = asText(shapeResult("claude", answer));
+    check(`Claude: "${message.slice(0, 48)}..." names no hidden tool`, !claude.includes("start_plan_purchase"), claude);
+  }
 
   const leaky = 'list_articles failed: duplicate key value violates unique constraint "articles_slug_key"\n\nQuote this if you contact support: req_9';
   const scrubbed = scrubInternal(leaky);
@@ -547,7 +575,8 @@ async function main(): Promise<void> {
     // Run ONCE, against the code from before host shaping (see the header). Refuses to overwrite.
     const file = join(FIXTURES, "unknown.json");
     if (existsSync(file)) throw new Error(`${file} exists. The baseline is written once and never regenerated.`);
-    writeFileSync(file, stable(await surfaceOf(null)));
+    // The screens are taken out: section 3 compares every unshaped app without them.
+    writeFileSync(file, stable(withoutScreens(await surfaceOf(null)).surface));
     console.log(`wrote ${file}`);
     return;
   }

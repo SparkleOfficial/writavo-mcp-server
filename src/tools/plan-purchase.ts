@@ -5,6 +5,10 @@ import { forTool, hasKey, keyKindOf, type ToolContext } from "../core/context.js
 import { text, type ToolResult } from "../errors.js";
 import type { ToolArgs } from "./call.js";
 
+/** A plan key as the price list writes it. The plans themselves are data (the database's price
+ *  list), so this server names none of them; the billing page checks the key it is given. */
+const PLAN_KEY = /^[a-z][a-z0-9_-]{0,39}$/;
+
 /**
  * A link to buy a plan, never a purchase. Payment happens on Stripe's hosted page in the
  * person's own browser; nothing in a chat can spend money on a plan, and this server never sees a
@@ -17,9 +21,12 @@ export const START_PLAN_PURCHASE = {
     "Get the link that lets the user buy or change a Writavo plan in their browser, with a plan and billing interval preselected. It spends nothing and changes nothing: the user reviews the price and pays on Stripe's secure page, never in this chat. A plan buys the AI article pipeline (credits, AI generation, SEO features); storing, publishing and importing content needs no plan. If a key is configured, the reply includes the current plan.",
   inputSchema: {
     plan: z
-      .enum(["starter", "growth", "scale"])
+      .string()
+      .regex(PLAN_KEY)
       .optional()
-      .describe("The plan to preselect. Omit to let the user choose on the page."),
+      .describe(
+        "The plan to preselect, by its key in Writavo's price list (writavo.com/pricing lists the plans; get_usage shows the current one). Omit to let the user choose on the page.",
+      ),
     interval: z
       .enum(["month", "year"])
       .optional()
@@ -27,7 +34,6 @@ export const START_PLAN_PURCHASE = {
   },
 };
 
-const PLAN_NAMES: Record<string, string> = { starter: "Starter", growth: "Growth", scale: "Scale" };
 
 interface UsageSnapshot {
   plan?: { key?: string; name?: string };
@@ -44,7 +50,7 @@ export function planPurchaseLink(plan?: string, interval?: string): string {
 
 export async function handleStartPlanPurchase(ctx: ToolContext, rawArgs: ToolArgs): Promise<ToolResult> {
   const args = (rawArgs ?? {}) as { plan?: string; interval?: string };
-  const plan = args.plan && PLAN_NAMES[args.plan] ? args.plan : undefined;
+  const plan = typeof args.plan === "string" && PLAN_KEY.test(args.plan) ? args.plan : undefined;
   const interval = args.interval === "month" || args.interval === "year" ? args.interval : undefined;
   const link = planPurchaseLink(plan, interval);
 
@@ -64,7 +70,7 @@ export async function handleStartPlanPurchase(ctx: ToolContext, rawArgs: ToolArg
     }
   }
 
-  const preselected = [plan ? PLAN_NAMES[plan] : null, interval === "year" ? "yearly" : interval === "month" ? "monthly" : null]
+  const preselected = [plan ? `the "${plan}" plan` : null, interval === "year" ? "yearly" : interval === "month" ? "monthly" : null]
     .filter(Boolean)
     .join(", ");
 
