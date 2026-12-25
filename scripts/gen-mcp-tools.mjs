@@ -280,8 +280,9 @@ export interface McpOperation {
   confirmReason: ConfirmReason;
   /**
    * \`x-mcp-confirm: server\`: the API decides when a person must approve this (an AI agent's SEO
-   * lookup within its allowance just runs; above it, and for jobs and growing schedules, the API
-   * answers with an approval link). The tool therefore does not ask first, though it can spend.
+   * lookup just runs against the plan's quotas, unless the customer set a cap on its connection;
+   * past it, and for jobs and growing schedules, the API answers with an approval link). The tool
+   * therefore does not ask first.
    */
   serverConfirms: boolean;
   /** The API requires an Idempotency-Key. The client generates one per call. */

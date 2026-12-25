@@ -25,7 +25,7 @@ export const ERROR_GUIDANCE = {
   INSUFFICIENT_SCOPE:
     "Either the key lacks the scope, or its creator's permissions no longer cover it. Check `GET /ping` for the scopes the key carries now, then check the creator still has the matching dashboard permission. It never means the object belongs to someone else. For an AI agent, tell the person which permission row (for example \"Articles\" or \"Team and organisation\") needs Read or Read and write. They can add it to the SAME connection in Settings > AI agents (Permissions on that connection, or the Add button when a new permission is offered) or in Settings > API keys (Scopes on that key), with no new sign-in: the assistant stays signed in and may need to refresh its tools. Do not retry until they have.",
   NOT_ENTITLED:
-    "Your plan does not include this capability. Upgrading is the only fix; topping up credits will not help. This is answered before the credit check, so it tells you nothing about your balance.",
+    "Your plan does not include this capability. Upgrading is the only fix; topping up credits will not help. This is answered before the credit check, so it tells you nothing about your balance. On the SEO suite (every `/seo/...` route) it is a 403: the plan does not include SEO through the API and AI agents, and `error.data.available_on` names the cheapest plan that does. Tell the person; the dashboard's own SEO tools still work on their plan.",
   INSUFFICIENT_CREDITS:
     "The organisation cannot afford the next unit of work. Top up. The balance is shared by every Site under the account, so another Site may have spent it.",
   SPEND_CAP_REACHED:
@@ -48,6 +48,8 @@ export const ERROR_GUIDANCE = {
     "Read `error.fields`. It maps each offending field to a message you can show next to the input. The three most common causes are publishing without a title, slug or content; scheduling in the past; and sending `status`, which is read only.",
   RATE_LIMIT_EXCEEDED:
     "Back off and honour `Retry-After`. Watch `RateLimit-Remaining` on successful responses so you can slow down before you are refused rather than after. On `POST /comments`, `error.limit` names the comment limit hit: `reader` (that reader, 5 per 10 minutes: tell them to wait), `site` (300 per Site per hour) or `queue` (2,000 waiting for review: moderate the queue).",
+  LIMIT_REACHED:
+    "A plan quota is used up, and no top-up or card changes it: SEO features are not priced in credits. `error.data` names the `limit`, what is `used` and `included`, and when it `resets_at`. A monthly SEO quota (keyword searches, domain lookups, Prompt Explorer answers, brand lookups, prompt research) comes back on its own at the reset, which `Retry-After` gives in seconds; do not retry before then. A tracked amount at the plan's number (tracked keywords, AI prompts, competitors, pages per audit) frees up when some are removed or paused. `limit: weekly_check` means the tracker was already checked in its check interval and the next check can run on `resets_at`. Otherwise the fix is a larger plan: tell the person, who compares plans in Billing. `GET /seo/budget` shows every quota.",
   MAINTENANCE:
     "Writes are paused. Reads usually keep working and your published blog is served from cache, so your site stays up. Retry after the window in `Retry-After`.",
   INTERNAL_ERROR:
@@ -97,6 +99,7 @@ export const ERROR_LINKS = {
   SPEND_CAP_REACHED: [{ label: "Your spend cap", url: `${DASHBOARD}/billing` }],
   PAYMENT_METHOD_REQUIRED: [{ label: "Add a payment method", url: `${DASHBOARD}/billing` }],
   RATE_LIMIT_EXCEEDED: [{ label: "The rate limit classes", url: `${DOCS}/rate-limits` }],
+  LIMIT_REACHED: [{ label: "Your plan's SEO quotas", url: `${DASHBOARD}/billing` }],
   VALIDATION_FAILED: [{ label: "The content lifecycle", url: `${DOCS}/content-lifecycle` }],
   AGENT_ACCESS_DISABLED: [{ label: "AI agent settings", url: `${DASHBOARD}/settings/agents` }],
   FORBIDDEN: [{ label: "The team and roles", url: `${DASHBOARD}/team` }],

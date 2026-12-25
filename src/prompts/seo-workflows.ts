@@ -24,7 +24,7 @@ const GROUND_RULES = `Ground rules for this job:
 - Work on the Site this connection is for (pass site only if the person named another one from list_sites).
 - Read get_site_context first: the business, goal, competitors and key pages are there. If business_overview or current_goal is empty, ask one short question or read the site, confirm what you inferred, and save it with update_site_context.
 - Check the research log (read_writavo_action with operation_id getResearchLog) before buying data. The same research in the last 30 days: reuse its verdict and ask before paying again.
-- Paid tools spend the organisation's credits. A lookup runs at once while it fits this connection's allowance (get_seo_budget); pass estimate_only: true to price anything first. Before a batch of lookups, say roughly what it will cost. If a tool returns an approval link, give it to the person as it is, call wait_for_approval, and repeat the same call with approval_id once they approve.
+- Lookups count against the plan's monthly quotas (keyword searches, domain lookups, Prompt Explorer answers, brand lookups, prompt research; no credits). get_seo_budget shows what is used and left; pass estimate_only: true to see what a call counts first. Before a batch of lookups, say how many it will use. A LIMIT_REACHED answer means a quota is used up: tell the person when it resets, do not retry. If a tool returns an approval link, give it to the person as it is, call wait_for_approval, and repeat the same call with approval_id once they approve.
 - Never invent a number. A null or a missing metric is unknown, and you say so.
 - Finish by logging the outcome in one line (run_writavo_action, operation_id logResearch, summary "<what>: <inputs>. Verdict: <one line>"), and offer to save a report with save_report if the person wants one to share.`;
 
@@ -44,10 +44,10 @@ export const SEO_WORKFLOWS: SeoWorkflow[] = [
 2. read_writavo_action with operation_id getSetupChecklist: what is connected (Search Console, Google Analytics, an audit, competitors, keywords).
 3. Ask the person, in one message, only what you cannot read: the business in a sentence, the goal for the next quarter, who the customer is. If they gave a goal already ({goal}), use it.
 4. Draft the sections from their answers and the site's own pages (their home page and two or three main pages). Show the draft, then save it with update_site_context in one call (business_overview, current_goal, positioning, target_audience). The audience and overview also steer the AI writer; that needs the site:write permission.
-5. Competitors: ask for the two or three they compete with. If they do not know, take three to five of their core terms and run find_serp_competitors (a paid lookup) to show who really ranks; let the person choose. Save them with update_site_context (add_competitors, with a note on why each matters).
+5. Competitors: ask for the two or three they compete with. If they do not know, take three to five of their core terms and run find_serp_competitors (a keyword search) to show who really ranks; let the person choose. Save them with update_site_context (add_competitors, with a note on why each matters).
 6. Key pages: the pages that make money and the guides that feed them. Save them with run_writavo_action, operation_id saveKeyPages (role money, hub or spoke, and the topic each should rank for).
-7. A baseline: get_domain_overview for the Site (paid) or, when Search Console is connected, get_search_console_performance for the last 3 months by query (free and first-party: prefer it).
-8. End with the three most useful next jobs for their goal (for example keyword-research, seo-audit, ai-visibility-audit) and what each would cost roughly.`,
+7. A baseline: get_domain_overview for the Site (a domain lookup) or, when Search Console is connected, get_search_console_performance for the last 3 months by query (free and first-party: prefer it).
+8. End with the three most useful next jobs for their goal (for example keyword-research, seo-audit, ai-visibility-audit) and roughly how many lookups each would use.`,
   },
   {
     name: "keyword-research",
@@ -144,7 +144,7 @@ Backlink data needs Writavo's paid backlink switch: if a tool answers FEATURE_UN
     body: `Aim: the handful of fixes that matter, in order, each with the pages it affects. Not a list of 200 warnings.
 
 1. list_site_audits: is one running, or a recent one finished? Reuse an audit from the last week unless the person changed the site since.
-2. Otherwise run_site_audit (crawling is free; {max_pages} pages, or the default 50). lighthouse: true adds page speed on a sample and costs credits: offer it, do not assume it.
+2. Otherwise run_site_audit ({max_pages} pages, or Writavo's default, up to the plan's pages per audit). lighthouse: true adds page speed on a sample (included once per check interval; a person approves it): offer it, do not assume it.
 3. get_audit_status until it is done; it can take several minutes. Tell the person you are waiting, and check back rather than polling in a tight loop.
 4. get_audit_issues (grouped): start with critical, then warnings that touch many pages or the key pages from the Site memory.
 5. For each issue that matters, get_audit_issues with its issue_type, and get_audit_pages to see the affected pages (thin pages, slow pages, missing alt text).
@@ -164,12 +164,14 @@ Backlink data needs Writavo's paid backlink switch: if a tool answers FEATURE_UN
     ],
     body: `Aim: where the business wins and loses on Google Maps, and the profile fixes that would move it.
 
+Local SEO is not part of any plan yet: if a tool answers NOT_ENTITLED, tell the person it is not available on their plan and stop.
+
 1. Find the business ({business}): search_local_businesses near its town (or get_business_profile with its name and town). Confirm with the person that you found the right listing and its storefront coordinates; keep its cid or place_id.
 2. get_business_profile: categories, hours, rating, review count, photos, website, claimed or not.
 3. Competitors in the area: get_local_serp_results for its two or three main search terms at the storefront. Read the profiles of the top three the same way.
 4. Reviews: get_business_reviews for the business and the leader (newest first). If it answers processing, call again with the task after a minute. Compare rating, volume, recency and owner replies.
 5. Posts: get_business_updates (are they posting at all).
-6. Rank across the area: a grid shows how far the visibility reaches. Set one up with run_writavo_action, operation_id createLocalRankTracker (3 by 3 points, 1 to 5 keywords), then run_local_rank_grid. It is a paid job a person approves; tell them the estimate first. Read get_local_rank_tracker for progress and get_local_rank_grid_results per keyword.
+6. Rank across the area: a grid shows how far the visibility reaches. Set one up with run_writavo_action, operation_id createLocalRankTracker (3 by 3 points, 1 to 5 keywords), then run_local_rank_grid. The grid is checked once per check interval; a check now is that check and a person approves it. Read get_local_rank_tracker for progress and get_local_rank_grid_results per keyword.
 7. Answer: where it ranks well and where it drops off; how its profile and reviews compare with the leaders; the five most useful fixes (categories, missing profile fields, review requests and replies, posts, local pages on the site).`,
   },
   {
@@ -186,8 +188,8 @@ Backlink data needs Writavo's paid backlink switch: if a tool answers FEATURE_UN
 
 1. get_ai_visibility_tracker: engines, market, prompts, competitors and recent runs. With recent results, go to step 5.
 2. No prompts yet: prompts are neutral questions a buyer asks (not the brand's name). Propose 10 to 20 across two or three topics ({topic}), using generate_ai_visibility_prompts or research_ai_visibility_prompts (real questions people ask) for ideas. Show them, then save with save_ai_visibility_tracker after a yes.
-3. estimate_ai_visibility_cost: tell the person what one check costs (run_now_credits) and what a schedule would cost a month.
-4. run_ai_visibility_check (a paid job a person approves), then get_ai_visibility_run until it completes; it takes minutes.
+3. estimate_ai_visibility_cost: tell the person how many answers one check collects. Tracked prompts count against the plan's AI prompts; checks are included, once per check interval.
+4. run_ai_visibility_check (the interval's included check; a person approves it), then get_ai_visibility_run until it completes; it takes minutes.
 5. get_ai_visibility_results: mention rate, citation rate and position per engine; with competitor_gap: true, the prompts where competitors are named and the brand is not.
 6. get_ai_visibility_sources (group_by domain): which sites the answers cite. Owned pages cited are assets; competitor and third-party pages cited for gap prompts are the targets.
 7. Read two or three answers in full with get_ai_visibility_answer for the biggest gaps, to see why a competitor is named.

@@ -316,8 +316,18 @@ function changesLine(tag) {
  * MCP-3: the consequence line comes from `x-agent-consequence` when the operation carries one,
  * because the old fixed sentences ("deletes content", "takes live content down") are wrong for
  * revoking an invite or removing a member. `x-spends-money` marks a cost that is not credits (a
- * custom domain, a rank check) and reads exactly like a credit spend.
+ * custom domain, a rank check) and reads exactly like a credit spend. `x-counts-quota` (0186) marks
+ * an SEO suite lookup: it spends no credits and no money of the customer's, it counts against one
+ * of the plan's monthly quotas, which the description names.
  */
+const QUOTA_WORDS = {
+  keyword_searches_monthly: "keyword searches",
+  domain_lookups_monthly: "domain lookups",
+  prompt_explorer_monthly: "Prompt Explorer answers",
+  brand_lookups_monthly: "brand lookups",
+  prompt_research_monthly: "prompt research",
+};
+
 function describe(op, { method, confirm, scope, publishable, tag }) {
   const summary = String(op.summary ?? "").trim().replace(/\.$/, "");
   const lines = [`${summary}. ${firstParagraph(op.description)}`.trim()];
@@ -335,9 +345,16 @@ function describe(op, { method, confirm, scope, publishable, tag }) {
     lines.push(`COSTS MONEY: ${consequence ?? "this costs the organisation money."}`);
     consequenceSaid = consequence !== null;
   }
+  const countsQuota = typeof op["x-counts-quota"] === "string" ? op["x-counts-quota"] : null;
+  if (countsQuota) {
+    lines.push(
+      `COUNTS AGAINST THE PLAN: uses the plan's monthly ${QUOTA_WORDS[countsQuota] ?? "SEO lookups"} (no credits). A cached answer counts nothing; when the quota is used up the API answers LIMIT_REACHED with the day it resets (get_seo_budget shows every quota).`,
+    );
+    consequenceSaid = true;
+  }
   if (op["x-mcp-confirm"] === "server") {
     lines.push(
-      "Call it directly when the person's request needs it: the API asks a person to approve it only when it must, and then returns an approval link instead of acting. Pass estimate_only: true to see the price first, free.",
+      "Call it directly when the person's request needs it: the API asks a person to approve it only when it must, and then returns an approval link instead of acting. Pass estimate_only: true to see what it counts against the plan first, free.",
     );
   }
   if (op["x-makes-public"] === true) {
@@ -618,10 +635,10 @@ export function buildMcpSurface(spec) {
       // Confirmation is DERIVED, so a future endpoint that spends money or deletes content
       // inherits the gate instead of waiting for somebody to remember it (API-6 §2).
       //
-      // `x-mcp-confirm: server` (the SEO suite, 0184): the API itself decides when a person is
-      // asked (an agent's lookup runs within its allowance and is parked above it; a job or a
-      // growing schedule always is), so a tool asking first on top of that would stop an agent from
-      // ever researching on its own. Deleting and making something public still ask first.
+      // `x-mcp-confirm: server` (the SEO suite, 0184/0186): the API itself decides when a person is
+      // asked (an agent's lookup just runs, unless the customer set a cap on its connection; a job
+      // or a growing schedule always is), so a tool asking first on top of that would stop an agent
+      // from ever researching on its own. Deleting and making something public still ask first.
       const mcpConfirm = op["x-mcp-confirm"];
       if (mcpConfirm !== undefined && mcpConfirm !== "server") {
         bail(`${upper} ${path}: x-mcp-confirm must be "server", got ${JSON.stringify(mcpConfirm)}`);
